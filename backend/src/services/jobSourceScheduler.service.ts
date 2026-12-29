@@ -277,10 +277,20 @@ export class JobSourceSchedulerService {
     }
 
     try {
-      // Find all enabled job source configurations
+      // Find all enabled job source configurations, stalest first.
+      // A full run over every source can outlast the scheduler/Cloud Run
+      // request deadline and be cut off mid-queue. Without an explicit
+      // order the same sources sat at the front every run and the tail
+      // never synced (62 sources 2-3 days stale on 28 Dec 2026).
+      // Stalest-first means every run starts where coverage is worst,
+      // so even a cut-off run rotates through all sources.
       const enabledSources = await prisma.jobSourceConfiguration.findMany({
         where: { enabled: true },
-        include: { company: true }
+        include: { company: true },
+        orderBy: [
+          { lastSyncAt: { sort: 'asc', nulls: 'first' } },
+          { createdAt: 'asc' }
+        ]
       });
 
       logger.info(`[JobSourceScheduler] Found ${enabledSources.length} enabled job sources to process`);
