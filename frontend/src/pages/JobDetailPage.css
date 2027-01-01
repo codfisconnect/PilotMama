@@ -1,0 +1,23 @@
+.jobpage { min-height: 100vh; background: #fff; color: #111827; }
+.jobpage-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid #e5e7eb;
+  position: sticky; top: 0; background: #fff; z-index: 10;
+}
+.jobpage-back { background: none; border: none; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; color: #111827; }
+.jobpage-login { background: #111827; color: #fff; border: none; border-radius: 10px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.jobpage-main { max-width: 760px; margin: 0 auto; padding: 24px 16px 56px; }
+.jobpage-main h1 { font-size: clamp(26px, 6vw, 36px); margin: 0 0 10px; letter-spacing: -0.01em; }
+.jobpage-meta { color: #4b5563; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.jobpage-company { background: none; border: none; font: inherit; font-weight: 600; color: #1d4ed8; cursor: pointer; padding: 0; }
+.jobpage-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
+.jobpage-apply { background: #111827; color: #fff; border: none; border-radius: 12px; padding: 13px 24px; font: inherit; font-weight: 700; cursor: pointer; }
+.jobpage-secondary {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d1d5db;
+  background: #fff; color: #111827; border-radius: 12px; padding: 12px 18px;
+  font: inherit; cursor: pointer; text-decoration: none;
+}
+.jobpage-pre { white-space: pre-wrap; line-height: 1.65; }
+.jobpage-muted { color: #6b7280; }
+.jobpage-error { color: #b91c1c; }
+.jobpage-gone h1 { font-size: 28px; }

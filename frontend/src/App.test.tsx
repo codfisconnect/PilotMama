@@ -23,6 +23,8 @@ vi.mock('./pages/admin/AdminLoginPage', () => ({ AdminLoginPage: () => <div>Admi
 vi.mock('./pages/DashboardPage', () => ({ DashboardPage: () => <div>Candidate dashboard</div> }));
 vi.mock('./pages/JobsPage', () => ({ JobsPage: () => <div>Jobs page</div> }));
 vi.mock('./pages/CompaniesPage', () => ({ CompaniesPage: () => <div>Companies page</div> }));
+vi.mock('./pages/PublicLandingPage', () => ({ PublicLandingPage: () => <div>Jobs in Chennai landing</div> }));
+vi.mock('./pages/JobDetailPage', () => ({ JobDetailPage: () => <div>Public job page</div> }));
 
 import { App } from './App';
 
@@ -48,6 +50,31 @@ describe('App route guards and role landing', () => {
     mockUseAuth.mockReturnValue({ user: null, isAuthenticated: false, isLoading: false });
     render(<App />);
     expect(await screen.findByText('Jobs page')).toBeInTheDocument();
+  });
+
+  it('shows the public Chennai landing at / when logged out', async () => {
+    setPath('/');
+    mockUseAuth.mockReturnValue({ user: null, isAuthenticated: false, isLoading: false });
+    render(<App />);
+    expect(await screen.findByText('Jobs in Chennai landing')).toBeInTheDocument();
+  });
+
+  it('keeps the dashboard at / when logged in', async () => {
+    setPath('/');
+    mockUseAuth.mockReturnValue({
+      user: { id: 'u3', role: 'CANDIDATE' },
+      isAuthenticated: true,
+      isLoading: false
+    });
+    render(<App />);
+    expect(await screen.findByText('Candidate dashboard')).toBeInTheDocument();
+  });
+
+  it('allows unauthenticated visitors on a public job page', async () => {
+    setPath('/jobs/123e4567-e89b-12d3-a456-426614174000-engineer-acme-chennai');
+    mockUseAuth.mockReturnValue({ user: null, isAuthenticated: false, isLoading: false });
+    render(<App />);
+    expect(await screen.findByText('Public job page')).toBeInTheDocument();
   });
 
   it('lands an authenticated employer on the employer workspace from /login', async () => {

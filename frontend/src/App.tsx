@@ -19,6 +19,8 @@ const PricingPage = lazy(() => import("./pages/PricingPage").then(m => ({ defaul
 const EmployerPage = lazy(() => import("./pages/EmployerPage").then(m => ({ default: m.EmployerPage })));
 const CareerAgentPage = lazy(() => import("./pages/CareerAgentPage").then(m => ({ default: m.CareerAgentPage })));
 const AuthPage = lazy(() => import("./pages/AuthPage").then(m => ({ default: m.AuthPage })));
+const PublicLandingPage = lazy(() => import("./pages/PublicLandingPage").then(m => ({ default: m.PublicLandingPage })));
+const JobDetailPage = lazy(() => import("./pages/JobDetailPage").then(m => ({ default: m.JobDetailPage })));
 const AdminRoot = lazy(() => import("./pages/admin/AdminRoot").then(m => ({ default: m.AdminRoot })));
 const AdminLoginPage = lazy(() => import("./pages/admin/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
 import { AuthLayout } from "./layouts/AuthLayout";
@@ -54,6 +56,8 @@ export const App: React.FC = () => {
   React.useEffect(() => {
     const tabTitles: Record<string, string> = {
       dashboard: 'Pilot Mama | Dashboard',
+      landing: 'Jobs in Chennai — Latest Chennai Job Openings | Pilot Mama',
+      'job-detail': 'Job details | Pilot Mama',
       profile: 'Pilot Mama | My Profile',
       jobs: 'Pilot Mama | Jobs',
       companies: 'Pilot Mama | Companies',
@@ -70,7 +74,7 @@ export const App: React.FC = () => {
       employer: 'Pilot Mama | Employer Workspace',
       admin: 'Pilot Mama | Platform Admin Dashboard'
     };
-    document.title = tabTitles[currentTab] || 'Pilot Mama — AI Job Application Copilot';
+    document.title = tabTitles[currentTab] || 'Jobs in Chennai | Pilot Mama';
   }, [currentTab]);
 
   const handleNavigate = (tab: string, id?: string) => {
@@ -81,6 +85,10 @@ export const App: React.FC = () => {
     // Update browser URL bar cleanly without page reload
     const tabPaths: Record<string, string> = {
       dashboard: '/',
+      landing: '/',
+      // Job detail path is pushed by the caller with the full slug URL;
+      // fall back to the id-only URL (server canonicalises the slug).
+      'job-detail': id ? `/jobs/${id}` : '/jobs',
       admin: '/admin',
       auth: '/login',
       jobs: '/jobs',
@@ -99,7 +107,12 @@ export const App: React.FC = () => {
       agent: '/agent'
     };
     const targetPath = tabPaths[tab];
-    if (targetPath && window.location.pathname !== targetPath) {
+    // Preserve caller-pushed URLs (landing search /jobs?q=..., job slug
+    // /jobs/<uuid>-<slug>) instead of overwriting them with the bare path.
+    const alreadyThere =
+      window.location.pathname === targetPath ||
+      (tab === 'job-detail' && !!id && window.location.pathname.startsWith(`/jobs/${id}`));
+    if (targetPath && !alreadyThere) {
       window.history.pushState({}, '', targetPath);
     }
   };
@@ -119,6 +132,26 @@ export const App: React.FC = () => {
   // Initial Full-Viewport Bootstrap Loading Screen
   if (isAuthLoading) {
     return <PilotMamaLoadingScreen fullScreen={true} statusText="Initializing your career workspace…" />;
+  }
+
+  // Public Chennai landing: logged-out home page (SEO P0). Logged-in
+  // users keep their dashboard at '/'. '/jobs-in-chennai' shows the
+  // landing for everyone.
+  if (currentTab === 'landing' || (currentTab === 'dashboard' && !isAuthenticated)) {
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <PublicLandingPage onNavigate={handleNavigate} isAuthenticated={isAuthenticated} />
+      </Suspense>
+    );
+  }
+
+  // Public indexable job page /jobs/<uuid>-<slug>: browse without login.
+  if (currentTab === 'job-detail' && contextId) {
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <JobDetailPage jobId={contextId} isAuthenticated={isAuthenticated} onNavigate={handleNavigate} />
+      </Suspense>
+    );
   }
 
   // If unauthenticated and accessing a protected candidate tab, redirect to auth

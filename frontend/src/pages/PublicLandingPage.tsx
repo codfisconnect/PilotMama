@@ -1,0 +1,216 @@
+import React, { useEffect, useState } from 'react';
+import { Search, MapPin, Building2, Briefcase } from 'lucide-react';
+import { API_V1_BASE } from '../api/config';
+import { jobPath } from '../utils/jobSlug';
+import './PublicLandingPage.css';
+
+interface LandingJob {
+  id: string;
+  title: string;
+  location?: string | null;
+  city?: string | null;
+  url?: string;
+  postedAt?: string | null;
+  sourcePublishedAt?: string | null;
+  company?: { id: string; name: string; logoUrl?: string | null } | null;
+}
+
+interface LandingData {
+  chennaiJobCount: number;
+  totalPublicJobs: number;
+  companyCount: number;
+  latestChennaiJobs: LandingJob[];
+  topCompanies: Array<{
+    id: string; name: string; logoUrl?: string | null;
+    chennaiJobCount: number; activeJobCount: number;
+  }>;
+  areas: Array<{ term: string; label: string; count: number }>;
+}
+
+interface Props {
+  onNavigate: (tab: string, id?: string) => void;
+  isAuthenticated?: boolean;
+}
+
+function formatCount(n?: number): string {
+  return typeof n === 'number' ? n.toLocaleString('en-IN') : '—';
+}
+
+function postedLabel(job: LandingJob): string {
+  const raw = job.sourcePublishedAt || job.postedAt;
+  if (!raw) return '';
+  const days = Math.floor((Date.now() - new Date(raw).getTime()) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return '1 day ago';
+  if (days < 30) return `${days} days ago`;
+  return new Date(raw).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Public logged-out landing (SEO P0): "Jobs in Chennai" with live count,
+ * search, latest Chennai jobs and top hiring companies. Browsing needs
+ * no login; apply/save prompt for login on the job page.
+ */
+export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated }) => {
+  const [data, setData] = useState<LandingData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    fetch(`${API_V1_BASE}/public/landing`)
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error('landing failed'))))
+      .then(json => {
+        if (mounted) setData(json.data || json);
+      })
+      .catch(() => {
+        if (mounted) setError('Jobs are loading slowly. You can still search all jobs.');
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const submitSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = query.trim();
+    window.history.pushState({}, '', q ? `/jobs?q=${encodeURIComponent(q)}` : '/jobs');
+    onNavigate('jobs');
+  };
+
+  const openJob = (job: LandingJob) => {
+    window.history.pushState({}, '', jobPath(job));
+    onNavigate('job-detail', job.id);
+  };
+
+  const openArea = (label: string) => {
+    window.history.pushState({}, '', `/jobs?location=${encodeURIComponent(label)}`);
+    onNavigate('jobs');
+  };
+
+  return (
+    <div className="landing">
+      <header className="landing-header">
+        <a
+          href="/"
+          className="landing-brand"
+          onClick={e => {
+            e.preventDefault();
+            window.history.pushState({}, '', '/');
+            onNavigate('landing');
+          }}
+        >
+          <img src="/brand/pilot-mama-icon-light.webp" alt="" width={36} height={36} />
+          <span>Pilot Mama</span>
+        </a>
+        <nav className="landing-nav">
+          <button type="button" onClick={() => onNavigate('jobs')}>Jobs</button>
+          <button type="button" onClick={() => onNavigate('companies')}>Companies</button>
+          <button
+            type="button"
+            className="landing-login"
+            onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'auth')}
+          >
+            {isAuthenticated ? 'Dashboard' : 'Login'}
+          </button>
+        </nav>
+      </header>
+
+      <main className="landing-main">
+        <section className="landing-hero">
+          <h1>Jobs in Chennai</h1>
+          <p className="landing-sub">
+            {data
+              ? `${formatCount(data.chennaiJobCount)} Chennai openings from ${formatCount(data.companyCount)} companies hiring now — plus all their India jobs. Latest first.`
+              : 'Latest openings from companies hiring in Chennai now. Latest first.'}
+          </p>
+          <form className="landing-search" onSubmit={submitSearch}>
+            <Search size={20} aria-hidden />
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Search job title, company or skill"
+              aria-label="Search jobs"
+            />
+            <button type="submit">Search jobs</button>
+          </form>
+          {data && data.areas.length > 0 && (
+            <div className="landing-areas" aria-label="Jobs by area">
+              {data.areas.map(area => (
+                <button key={area.term} type="button" onClick={() => openArea(area.label)}>
+                  <MapPin size={14} aria-hidden /> {area.label} · {formatCount(area.count)}
+                </button>
+              ))}
+            </div>
+          )}
+          {error && <p className="landing-error">{error}</p>}
+        </section>
+
+        <section className="landing-section">
+          <div className="landing-section-head">
+            <h2>Latest Chennai jobs</h2>
+            <button type="button" onClick={() => onNavigate('jobs')}>View all jobs</button>
+          </div>
+          {!data && !error && <p className="landing-muted">Loading latest jobs…</p>}
+          <ul className="landing-jobs">
+            {(data?.latestChennaiJobs || []).map(job => (
+              <li key={job.id}>
+                <a
+                  href={jobPath(job)}
+                  onClick={e => {
+                    e.preventDefault();
+                    openJob(job);
+                  }}
+                >
+                  <span className="landing-job-title">{job.title}</span>
+                  <span className="landing-job-meta">
+                    {job.company?.name}
+                    {job.location || job.city ? ` · ${job.location || job.city}` : ''}
+                    {postedLabel(job) ? ` · ${postedLabel(job)}` : ''}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {data && data.topCompanies.length > 0 && (
+          <section className="landing-section">
+            <div className="landing-section-head">
+              <h2>Top companies hiring in Chennai</h2>
+              <button type="button" onClick={() => onNavigate('companies')}>All companies</button>
+            </div>
+            <ul className="landing-companies">
+              {data.topCompanies.map(company => (
+                <li key={company.id}>
+                  <button type="button" onClick={() => onNavigate('companies', company.id)}>
+                    {company.logoUrl ? (
+                      <img src={company.logoUrl} alt="" width={32} height={32} loading="lazy" />
+                    ) : (
+                      <span className="landing-company-initial" aria-hidden>
+                        {company.name.charAt(0)}
+                      </span>
+                    )}
+                    <span className="landing-company-name">
+                      <Building2 size={14} aria-hidden /> {company.name}
+                    </span>
+                    <span className="landing-company-count">
+                      <Briefcase size={14} aria-hidden /> {formatCount(company.chennaiJobCount)} Chennai jobs
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <footer className="landing-footer">
+          <p>
+            Pilot Mama lists jobs only from companies with a current Chennai opening.
+            Browse free — login only to apply or save a job.
+          </p>
+        </footer>
+      </main>
+    </div>
+  );
+};

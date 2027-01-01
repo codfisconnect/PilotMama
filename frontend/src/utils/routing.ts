@@ -1,11 +1,16 @@
 /** Route/tab mapping for the SPA shell (extracted from App for testability). */
 
+import { jobIdFromSlugParam } from './jobSlug';
+
 export function getTabFromPath(path: string): string {
   const cleanPath = path.toLowerCase().replace(/\/$/, '');
   if (cleanPath === '/admin/login') return 'admin-login';
   if (cleanPath.startsWith('/admin')) return 'admin';
   if (cleanPath === '/login' || cleanPath === '/register' || cleanPath === '/auth') return 'auth';
   if (cleanPath === '/jobs') return 'jobs';
+  // Indexable job page /jobs/<uuid>-<slug> (public, no login to browse).
+  if (cleanPath.startsWith('/jobs/')) return 'job-detail';
+  if (cleanPath === '/jobs-in-chennai') return 'landing';
   if (cleanPath === '/companies' || cleanPath.startsWith('/companies/')) return 'companies';
   if (cleanPath === '/pricing') return 'pricing';
   if (cleanPath === '/resumes') return 'resumes';
@@ -22,6 +27,10 @@ export function getTabFromPath(path: string): string {
 
 export function getContextIdFromPath(path: string): string | undefined {
   const cleanPath = path.replace(/\/$/, '');
+  if (cleanPath.startsWith('/jobs/')) {
+    const parts = cleanPath.split('/');
+    return jobIdFromSlugParam(parts[2]) || undefined;
+  }
   if (cleanPath.startsWith('/studio/') || cleanPath.startsWith('/companies/')) {
     const parts = cleanPath.split('/');
     return parts[2] ? decodeURIComponent(parts[2]) : undefined;

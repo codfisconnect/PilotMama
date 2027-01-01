@@ -20,19 +20,24 @@ describe('routing', () => {
     expect(getTabFromPath('/admin/job-sources')).toBe('admin');
     expect(getTabFromPath('/admin/login')).toBe('admin-login');
     expect(getTabFromPath('/applications/')).toBe('applications');
+    expect(getTabFromPath('/jobs-in-chennai')).toBe('landing');
+    expect(getTabFromPath('/jobs/123e4567-e89b-12d3-a456-426614174000-engineer-acme-chennai')).toBe('job-detail');
   });
 
   it('extracts context ids for companies/studio detail routes', () => {
     expect(getContextIdFromPath('/companies/acme-123')).toBe('acme-123');
     expect(getContextIdFromPath('/companies')).toBeUndefined();
     expect(getContextIdFromPath('/jobs')).toBeUndefined();
+    expect(
+      getContextIdFromPath('/jobs/123e4567-e89b-12d3-a456-426614174000-engineer-acme-chennai')
+    ).toBe('123e4567-e89b-12d3-a456-426614174000');
   });
 
   it('protects candidate tabs but not public jobs/companies/pricing', () => {
     for (const tab of ['dashboard', 'applications', 'profile', 'settings']) {
       expect(PROTECTED_CANDIDATE_TABS).toContain(tab);
     }
-    for (const tab of ['jobs', 'companies', 'pricing', 'auth', 'employer', 'admin']) {
+    for (const tab of ['jobs', 'companies', 'pricing', 'auth', 'employer', 'admin', 'landing', 'job-detail']) {
       expect(PROTECTED_CANDIDATE_TABS).not.toContain(tab);
     }
   });

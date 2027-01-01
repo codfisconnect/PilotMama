@@ -53,9 +53,13 @@ export const JobsPage: React.FC<JobsPageProps> = ({
 
   // Filter params
   const [searchChips, setSearchChips] = useState<SearchChip[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(
+    () => new URLSearchParams(window.location.search).get('q') || ''
+  );
   const [countryFilter, setCountryFilter] = useState('');
-  const [locationFilter, setLocationFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState(
+    () => new URLSearchParams(window.location.search).get('location') || ''
+  );
   const [remoteFilter, setRemoteFilter] = useState('');
   const [employmentFilter, setEmploymentFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
@@ -118,7 +122,11 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   const [modalError, setModalError] = useState<string | null>(null);
 
   // Mode: 'recommended' or 'all'
-  const [activeTab, setActiveTab] = useState<'recommended' | 'all'>('recommended');
+  const [activeTab, setActiveTab] = useState<'recommended' | 'all'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    // Landing search/area links land on the full catalogue, not recommendations.
+    return params.get('q') || params.get('location') ? 'all' : 'recommended';
+  });
   const [profileState, setProfileState] = useState<'EMPTY' | 'PARTIAL' | 'COMPLETE'>('COMPLETE');
 
   // Load canonical company names once for filter dropdown
@@ -279,6 +287,14 @@ export const JobsPage: React.FC<JobsPageProps> = ({
       setJobDetailLoading(false);
     }
   };
+
+  // Arriving from the public job page's Apply button: open that job.
+  useEffect(() => {
+    if (preselectedJobId) {
+      handleOpenJobDetail({ id: preselectedJobId } as CanonicalJob);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedJobId]);
 
   const handleAddJob = async () => {
     setModalError(null);

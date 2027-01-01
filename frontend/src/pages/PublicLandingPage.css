@@ -1,0 +1,54 @@
+.landing { min-height: 100vh; background: #fff; color: #111827; }
+.landing-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid #e5e7eb;
+  position: sticky; top: 0; background: #fff; z-index: 10;
+}
+.landing-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #111827; text-decoration: none; font-size: 18px; }
+.landing-nav { display: flex; gap: 8px; align-items: center; }
+.landing-nav button { background: none; border: none; font: inherit; cursor: pointer; padding: 8px 10px; color: #111827; }
+.landing-nav .landing-login { background: #111827; color: #fff; border-radius: 10px; padding: 8px 16px; font-weight: 600; }
+.landing-main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+.landing-hero h1 { font-size: clamp(32px, 7vw, 48px); margin: 8px 0; letter-spacing: -0.02em; }
+.landing-sub { color: #4b5563; font-size: 17px; line-height: 1.5; margin: 0 0 20px; }
+.landing-search {
+  display: flex; align-items: center; gap: 8px; border: 1px solid #d1d5db;
+  border-radius: 14px; padding: 6px 6px 6px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+.landing-search input { flex: 1; border: none; outline: none; font: inherit; min-width: 0; padding: 10px 0; }
+.landing-search button { background: #111827; color: #fff; border: none; border-radius: 10px; padding: 12px 18px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.landing-areas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.landing-areas button {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e5e7eb;
+  background: #f9fafb; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer;
+}
+.landing-error, .landing-muted { color: #6b7280; }
+.landing-section { margin-top: 36px; }
+.landing-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.landing-section-head h2 { font-size: 22px; margin: 0; }
+.landing-section-head button { background: none; border: none; color: #1d4ed8; font: inherit; cursor: pointer; white-space: nowrap; }
+.landing-jobs { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.landing-jobs a {
+  display: block; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px 16px;
+  text-decoration: none; color: inherit;
+}
+.landing-jobs a:hover { border-color: #9ca3af; }
+.landing-job-title { display: block; font-weight: 600; font-size: 16px; }
+.landing-job-meta { display: block; color: #4b5563; margin-top: 4px; font-size: 14px; }
+.landing-companies { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.landing-companies button {
+  width: 100%; text-align: left; border: 1px solid #e5e7eb; background: #fff;
+  border-radius: 14px; padding: 14px; font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+}
+.landing-company-initial {
+  width: 32px; height: 32px; border-radius: 8px; background: #111827; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.landing-company-name { font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+.landing-company-count { color: #4b5563; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
+.landing-footer { margin-top: 44px; color: #6b7280; font-size: 14px; border-top: 1px solid #e5e7eb; padding-top: 16px; }
+@media (max-width: 560px) {
+  .landing-nav button:not(.landing-login) { display: none; }
+  .landing-search button { padding: 12px 12px; }
+}

@@ -29,6 +29,25 @@
   ],
   "rewrites": [
     {
+      "source": "/robots.txt",
+      "destination": "https://pilotmama-api-318878936821.asia-south1.run.app/robots.txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "https://pilotmama-api-318878936821.asia-south1.run.app/sitemap.xml"
+    },
+    {
+      "source": "/jobs/:idSlug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|TelegramBot|LinkedInBot|Slackbot|Twitterbot|Discordbot|Google-InspectionTool).*"
+        }
+      ],
+      "destination": "https://pilotmama-api-318878936821.asia-south1.run.app/seo/jobs/:idSlug"
+    },
+    {
       "destination": "/index.html",
       "source": "/((?!assets/|brand/|favicon.*|.*\\..*).*)"
     }
