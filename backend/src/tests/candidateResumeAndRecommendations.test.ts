@@ -110,7 +110,7 @@ describe('Phase 11: Candidate Profile, Resume Lifecycle & Recommendations Determ
         description: 'Seeking a senior developer skilled in React, TypeScript, Node.js, and distributed cloud microservices.',
         responsibilities: ['Build high throughput APIs', 'Maintain modern frontend web architectures'],
         requirements: ['3+ years with Node.js and React', 'Proficiency in TypeScript'],
-        location: 'Bengaluru, India',
+        location: 'Chennai, India', // Chennai gate: company must have a Chennai opening to be recommended
         status: 'ACTIVE',
         applicationUrl: 'https://careers.testcorp.example.com/#detail/job/824355',
         sourceUrl: 'https://careers.testcorp.example.com/#detail/job/824355',

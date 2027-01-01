@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { CHENNAI_AREA_TERMS } from '../utils/chennaiArea.js';
 
 /**
  * Ingestion location filter.
@@ -23,18 +24,20 @@ import { env } from '../config/env.js';
  * discoveryMetadata.locationFilter, so that baked value must NOT pin a
  * source to an old mode — otherwise sources connected under 'chennai'
  * would never widen when the env switches to 'india'. Therefore the env
- * mode wins for every non-grandfathered source, unless the metadata
- * deliberately sets locationFilterOverride: true alongside
- * locationFilter: 'chennai'|'india'|'off'.
+ * mode wins for every source, unless the metadata deliberately sets
+ * locationFilterOverride: true with a narrower mode (see below).
  *
- * Grandfather rule (Salman, 24 Dec 2026): "I do not want to delete the
- * other world jobs, whatever jobs are there let it be." Sources created
- * before INGESTION_LOCATION_FILTER_GRANDFATHER_BEFORE (default
- * 2026-12-24T00:00:00Z, i.e. before the Chennai batches) are exempt —
- * filter OFF on every re-sync, so their world jobs keep refreshing and
- * only expire when they genuinely leave the career page. This beats both
- * the env mode and any baked/explicit override. To apply a filter to a
- * grandfathered source, re-add it as a new source.
+ * Grandfather rule REMOVED (Salman, 2 Jan 2027): sources created before
+ * 2026-12-24 used to be exempt (filter OFF, world jobs kept). Salman
+ * reversed that: only companies with a current Chennai opening stay,
+ * showing all their India jobs; non-India jobs must stop showing. The
+ * env filter therefore applies to every source, grandfathered or not,
+ * and previously-ingested world jobs expire through normal source
+ * reconciliation on the next trustworthy sync (rows kept, status
+ * EXPIRED — reversible by re-sync if the scope ever widens again).
+ * A deliberate per-source override (locationFilterOverride: true) is
+ * honoured only when NARROWER than the env mode; 'off' can no longer
+ * widen a source past the env scope.
  *
  * Widening chennai -> india is reconciliation-safe: every job kept under
  * 'chennai' is also kept under 'india' (Chennai/TN/Remote-India are a
@@ -59,17 +62,12 @@ export interface LocationFilterDecision {
 
 // Chennai city + localities/industrial areas that appear in ATS locations
 // without the word "Chennai" (OMR/IT corridor, SIPCOT estates, suburbs).
-const CHENNAI_TERMS = [
-  'chennai', 'madras', 'sholinganallur', 'perungudi', 'thoraipakkam',
-  'navalur', 'siruseri', 'kelambakkam', 'guindy', 'ambattur', 'avadi',
-  'tambaram', 'porur', 'velachery', 'adyar', 'nungambakkam', 'teynampet',
-  'anna nagar', 'mylapore', 'egmore', 'perambur', 'madhavaram', 'padi',
-  'koyambedu', 'royapettah', 'chengalpattu', 'sriperumbudur',
-  'irungattukottai', 'oragadam', 'maraimalai nagar', 'sunguvarchatram',
-  'vallam', 'mahindra world city', 'old mahabalipuram road',
-  'gst road', 'vallancheri', 'tiruvallur', 'thiruvallur', 'omr',
-  'perungalathur', 'vandalur', 'potheri', 'guduvanchery',
-  'madipakkam', 'pallikaranai', 'medavakkam', 'sithalapakkam', 'chromepet'
+const CHENNAI_TERMS: string[] = [
+  // Exact Chennai-area terms (audit 2027-01-02 §3), shared with the
+  // public display gate. 'sithalapakkam' is a legacy extra kept only
+  // for this ingestion mode; it is not part of the gate predicate.
+  ...CHENNAI_AREA_TERMS,
+  'sithalapakkam'
 ];
 
 // Other Tamil Nadu cities/towns commonly seen in job locations.
@@ -271,7 +269,7 @@ export class LocationFilterService {
     return isValidMode(sourceOverride) ? sourceOverride : globalMode;
   }
 
-  /** Instant before which a source counts as pre-filter / grandfathered. */
+  /** Deprecated (2 Jan 2027): historical cutoff, no longer exempts sources. */
   public static grandfatherBefore(): Date {
     const parsed = new Date(env.INGESTION_LOCATION_FILTER_GRANDFATHER_BEFORE);
     return Number.isNaN(parsed.getTime())
@@ -287,13 +285,15 @@ export class LocationFilterService {
 
   /**
    * Mode for one configured source.
-   * - Grandfathered (pre-filter) sources are always 'off' so existing
-   *   world jobs are never filtered/aged out.
-   * - Otherwise the env (global) mode wins over the baked-in
-   *   discoveryMetadata.locationFilter value, so switching the env from
-   *   'chennai' to 'india' widens every connected source on its next
-   *   re-sync. A per-source mode applies only when deliberately set with
-   *   locationFilterOverride: true (pass overrideExplicit).
+   * - The env (global) mode applies to EVERY source, including sources
+   *   created before 2026-12-24 (grandfather exemption removed
+   *   2 Jan 2027). `grandfathered` is always false now; the field stays
+   *   for discoveryMetadata compatibility.
+   * - The baked-in discoveryMetadata.locationFilter value never pins a
+   *   source. A deliberate override (overrideExplicit) is honoured only
+   *   when narrower than the env mode (off < india < chennai), so no
+   *   source can widen past the env scope — in production 'india' can
+   *   never be overridden to 'off'.
    */
   public static resolveModeForSource(input: {
     override?: unknown;
@@ -301,12 +301,12 @@ export class LocationFilterService {
     sourceCreatedAt?: Date | string | null;
     globalMode?: LocationFilterMode;
   }): { mode: LocationFilterMode; grandfathered: boolean } {
-    if (this.isGrandfatheredSource(input.sourceCreatedAt)) {
-      return { mode: 'off', grandfathered: true };
-    }
     const globalMode = input.globalMode ?? this.globalMode();
     if (input.overrideExplicit && isValidMode(input.override)) {
-      return { mode: input.override, grandfathered: false };
+      const rank: Record<LocationFilterMode, number> = { off: 0, india: 1, chennai: 2 };
+      if (rank[input.override] > rank[globalMode]) {
+        return { mode: input.override, grandfathered: false };
+      }
     }
     return { mode: globalMode, grandfathered: false };
   }

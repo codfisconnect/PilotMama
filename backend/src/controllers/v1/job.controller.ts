@@ -183,7 +183,7 @@ export class JobControllerV1 {
   public static async getJobById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const job = await JobQueryService.getJobById(id);
+      const job = await JobQueryService.getJobById(id, req.user ?? null);
       res.status(200).json({
         success: true,
         data: job

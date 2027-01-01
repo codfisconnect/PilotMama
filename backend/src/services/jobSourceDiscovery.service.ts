@@ -18,6 +18,8 @@ import { CompletenessEstimatorService } from '../universalDiscovery/completeness
 import { GenericBrowserDiscoveryService } from '../universalDiscovery/services/genericBrowserDiscovery.service.js';
 import { safeParseJson } from '../utils/safeJson.js';
 import { cleanCompanyTitle, prettifySlug } from '../universalDiscovery/companyName.js';
+import { isChennaiAreaJob } from '../utils/chennaiArea.js';
+import { pauseSourceNoChennai } from './sourcePause.service.js';
 
 export interface DiscoveryResult {
   detectedType: 'DIRECT_JSON' | 'JSON_API' | 'HTML' | 'EMBEDDED_DATA' | 'JSON_LD' | 'DYNAMIC_API' | 'SPECIALIZED_ATS' | string;
@@ -125,6 +127,8 @@ export function mergeRediscoveryIntoDiscovery(
 
 export interface FullOnboardResult {
   success: boolean;
+  /** True when the new source was paused again: no Chennai opening. */
+  pausedNoChennai?: boolean;
   sourceConfigurationId: string;
   companyId: string;
   companyName: string;
@@ -509,8 +513,9 @@ export class JobSourceDiscoveryService {
 
     const seenJobIds: string[] = [];
 
-    // Ingestion location filter: grandfathered pre-filter sources are OFF
-    // (existing world jobs let be). For newer sources the env mode wins
+    // Ingestion location filter: applies to every source incl. old
+    // pre-24-Dec-2026 ones (grandfather exemption removed 2 Jan 2027).
+    // The env mode wins
     // over the baked-in discoveryMetadata.locationFilter (written back by
     // every sync), so switching INGESTION_LOCATION_FILTER chennai->india
     // widens already-connected sources on re-sync. A per-source mode
@@ -658,8 +663,7 @@ export class JobSourceDiscoveryService {
 
         const normalized = JobNormalizationService.normalize(mapped);
 
-        // Location filter (new sources only; grandfathered sources
-        // resolve to 'off' above): drop out-of-scope jobs before they are
+        // Location filter (all sources): drop out-of-scope jobs before they are
         // stored. Filtered jobs are not in seenJobIds, so previously
         // ingested copies expire via source reconciliation. Widening
         // chennai->india keeps every previously kept job (subset), so a
@@ -854,8 +858,35 @@ export class JobSourceDiscoveryService {
       // 4. Run immediate first sync
       const syncOutcome = await this.syncDiscoveredSource(config.id, discovery);
 
+      // New companies only with a Chennai opening (Salman, 2 Jan 2027).
+      // If a trustworthy first sync leaves the company with zero active
+      // Chennai-area jobs, pause the source reversibly (enabled=false +
+      // pausedReason, ingested jobs expired not deleted); the weekly
+      // probe re-enables it if a Chennai opening appears. PARTIAL
+      // discoveries are not paused — the sample may have missed the
+      // Chennai jobs; the display gate hides the company meanwhile.
+      let pausedNoChennai = false;
+      if (discovery.completeness !== 'PARTIAL' && discovery.jobCount > 0) {
+        const activeJobs = await prisma.job.findMany({
+          where: {
+            companyId: company.id,
+            status: 'ACTIVE',
+            OR: [{ organizationJobStatus: null }, { organizationJobStatus: 'PUBLISHED' }]
+          },
+          select: { location: true, city: true, stateProvince: true }
+        }).catch(() => []);
+        if (!activeJobs.some(job => isChennaiAreaJob(job))) {
+          await pauseSourceNoChennai(config.id).catch(err =>
+            logger.warn(`[JobSourceDiscoveryService] Pause-no-Chennai failed for ${company.name}: ${err.message}`)
+          );
+          pausedNoChennai = true;
+          logger.info(`[JobSourceDiscoveryService] ${company.name} has no Chennai opening; source paused reversibly.`);
+        }
+      }
+
       return {
         success: true,
+        pausedNoChennai,
         sourceConfigurationId: config.id,
         companyId: company.id,
         companyName: company.name,

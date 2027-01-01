@@ -32,7 +32,7 @@ export class CompanyControllerV1 {
   public static async getCompanyById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const company = await JobQueryService.getCompanyById(id);
+      const company = await JobQueryService.getCompanyById(id, req.user ?? null);
       res.status(200).json({
         success: true,
         data: company

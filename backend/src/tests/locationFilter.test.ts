@@ -147,7 +147,7 @@ test('LocationFilter india: superset of chennai mode (widening is safe)', () => 
   }
 });
 
-test('LocationFilter: env india wins over baked chennai; explicit override honoured', () => {
+test('LocationFilter: env india wins over baked chennai; narrower explicit override honoured, off cannot widen', () => {
   const fresh = new Date('2026-12-24T14:00:00.000Z');
   // Source connected under chennai (baked value, no explicit flag):
   // env switch to india widens it on re-sync.
@@ -172,12 +172,13 @@ test('LocationFilter: env india wins over baked chennai; explicit override honou
     }).mode,
     'chennai'
   );
+  // 'off' would widen past the env scope: not honoured (2 Jan 2027).
   assert.strictEqual(
     LocationFilterService.resolveModeForSource({
       override: 'off', overrideExplicit: true,
       sourceCreatedAt: fresh, globalMode: 'india'
     }).mode,
-    'off'
+    'india'
   );
   // Invalid explicit override falls back to env.
   assert.strictEqual(
@@ -189,23 +190,23 @@ test('LocationFilter: env india wins over baked chennai; explicit override honou
   );
 });
 
-test('LocationFilter: grandfathered sources stay OFF even under env india', () => {
+test('LocationFilter: grandfather exemption removed — old sources get env india (2 Jan 2027)', () => {
   const old = new Date('2026-11-28T00:00:00.000Z');
   for (const extra of [
     {},
     { override: 'chennai' },
-    { override: 'india', overrideExplicit: true }
+    { override: 'off', overrideExplicit: true }
   ]) {
     assert.deepStrictEqual(
       LocationFilterService.resolveModeForSource({
         ...extra, sourceCreatedAt: old, globalMode: 'india'
       }),
-      { mode: 'off', grandfathered: true }
+      { mode: 'india', grandfathered: false }
     );
   }
-  // World jobs from grandfathered sources keep refreshing.
+  // World jobs from old sources are now filtered out under india.
   assert.strictEqual(
-    LocationFilterService.evaluate({ location: 'Pittsburgh, PA, United States' }, 'off').keep,
-    true
+    LocationFilterService.evaluate({ location: 'Pittsburgh, PA, United States' }, 'india').keep,
+    false
   );
 });

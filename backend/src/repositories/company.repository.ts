@@ -1,6 +1,8 @@
 import { prisma } from '../database/prisma.js';
 import { Company, CompanySource, SourceHealth } from '@prisma/client';
 import { isSharedAtsDomain } from '../universalDiscovery/companyName.js';
+import { PublicGateService, publicJobIdFilter } from '../services/publicGate.service.js';
+import { cleanCompanyName } from '../utils/companyNameDisplay.js';
 
 export interface CreateCompanyInput {
   name: string;
@@ -198,9 +200,18 @@ export class CompanyRepository {
     }
   }
 
-  public static async getCompanyWithSources(id: string) {
+  /**
+   * Public company detail. Chennai gate (2 Jan 2027): a company with no
+   * current Chennai-area opening is not public (null -> 404), unless the
+   * requester is an admin (admin workspace has its own endpoints; this
+   * bypass only keeps admin preview links working). Job counts are
+   * public jobs only (India jobs of the gated company).
+   */
+  public static async getCompanyWithSources(id: string, requester?: { role?: string } | null) {
+    const gate = await PublicGateService.getSnapshot();
+    if (!gate.gatedCompanyIds.has(id) && requester?.role !== 'ADMIN') return null;
     // Public endpoint: never leak ingestion source rows/config internals.
-    return prisma.company.findUnique({
+    const company = await prisma.company.findUnique({
       where: { id },
       select: {
         id: true, name: true, officialDomain: true, careersUrl: true,
@@ -210,13 +221,21 @@ export class CompanyRepository {
             jobs: {
               where: {
                 status: 'ACTIVE',
-                OR: [{ organizationJobStatus: null }, { organizationJobStatus: 'PUBLISHED' }]
+                OR: [{ organizationJobStatus: null }, { organizationJobStatus: 'PUBLISHED' }],
+                ...(publicJobIdFilter(gate) as any)
               }
             }
           }
         }
       }
     });
+    if (!company) return null;
+    return {
+      ...company,
+      name: cleanCompanyName(company.name),
+      activeJobCount: (company as any)._count.jobs,
+      chennaiJobCount: gate.chennaiCountByCompany.get(id) || 0
+    };
   }
 
   public static async getAllCompanies(limit = 100) {
@@ -231,11 +250,14 @@ export class CompanyRepository {
     const page = Math.max(1, params.page || 1);
     const pageSize = Math.min(100, Math.max(1, params.pageSize || 24));
     const q = params.q?.trim().slice(0, 100);
+    const gate = await PublicGateService.getSnapshot();
     const candidateVisible = {
       status: 'ACTIVE' as const,
-      OR: [{ organizationJobStatus: null }, { organizationJobStatus: 'PUBLISHED' as const }]
+      OR: [{ organizationJobStatus: null }, { organizationJobStatus: 'PUBLISHED' as const }],
+      ...(publicJobIdFilter(gate) as any)
     };
-    const where: any = { status: 'ACTIVE' };
+    // Chennai gate: only companies with a current Chennai-area opening.
+    const where: any = { status: 'ACTIVE', id: { in: [...gate.gatedCompanyIds] } };
     if (q) {
       where.OR = [
         { name: { contains: q, mode: 'insensitive' } },
@@ -261,7 +283,12 @@ export class CompanyRepository {
       })
     ]);
     return {
-      items: items.map((c: any) => ({ ...c, activeJobCount: c._count.jobs })),
+      items: items.map((c: any) => ({
+        ...c,
+        name: cleanCompanyName(c.name),
+        activeJobCount: c._count.jobs,
+        chennaiJobCount: gate.chennaiCountByCompany.get(c.id) || 0
+      })),
       pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) }
     };
   }

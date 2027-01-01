@@ -71,6 +71,10 @@ describe('Candidate Jobs Discovery & Exploration Suite (Regression for 0 Jobs Bu
           sourceType: i % 2 === 0 ? 'JSON_API' : 'EMBEDDED_DATA',
           sourceName: i % 2 === 0 ? 'Candidate Test Source A' : 'Candidate Test Source B',
           sourceUrl: `https://test.example.com/careers/source_${i}`,
+          // Chennai gate (2 Jan 2027): public jobs need a Chennai opening.
+          location: 'Chennai, Tamil Nadu, India',
+          city: 'Chennai',
+          country: 'India',
           remoteType: i % 2 === 0 ? 'REMOTE' : 'ON_SITE',
           employmentType: 'FULL_TIME',
           status: 'ACTIVE',
@@ -80,7 +84,10 @@ describe('Candidate Jobs Discovery & Exploration Suite (Regression for 0 Jobs Bu
           lastSeenAt: new Date()
         },
         update: {
-          status: 'ACTIVE'
+          status: 'ACTIVE',
+          location: 'Chennai, Tamil Nadu, India',
+          city: 'Chennai',
+          country: 'India'
         }
       });
     }

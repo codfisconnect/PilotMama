@@ -4,6 +4,9 @@ import { calculateWorkHistoryExperienceYears } from '../utils/readiness.js';
 import { ProductionMatchingService } from './matching.service.js';
 import { withApplicationType } from '../utils/applicationType.js';
 import { LATEST_JOBS_ORDER_BY, compareJobsLatestFirst } from './jobOrdering.js';
+import { PublicGateService, publicGateJobWhere } from './publicGate.service.js';
+import { cleanCompanyName } from '../utils/companyNameDisplay.js';
+import { jobPath } from '../utils/jobSlug.js';
 
 export interface RecommendationExplanation {
   headline: string;
@@ -208,14 +211,17 @@ export class JobRecommendationService {
     const workExpYears = calculateWorkHistoryExperienceYears(profile.experiences);
     const candidateExpYears = workExpYears > 0 ? workExpYears : ((profile as any).yearsOfExperience || profile.experiences?.length || 1);
 
-    // Filter candidate jobs
+    // Filter candidate jobs. Public Chennai gate applies to
+    // recommendations too: India jobs of Chennai-hiring companies only.
+    const gate = await PublicGateService.getSnapshot();
     const where: any = {
       status: 'ACTIVE',
       // Employer drafts/paused/closed never recommended to candidates.
       OR: [
         { organizationJobStatus: null },
         { organizationJobStatus: 'PUBLISHED' }
-      ]
+      ],
+      ...publicGateJobWhere(gate)
     };
 
     if (options.country) {
@@ -279,6 +285,8 @@ export class JobRecommendationService {
         // Adapt job object to match canonical response shape
         const adaptedJob = withApplicationType({
           ...job,
+          url: jobPath(job as any),
+          company: job.company ? { ...job.company, name: cleanCompanyName(job.company.name) } : job.company,
           salaryMin: job.salaryMin ? Number(job.salaryMin) : null,
           salaryMax: job.salaryMax ? Number(job.salaryMax) : null,
           skills: job.skills.map((s: any) => ({

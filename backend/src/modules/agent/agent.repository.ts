@@ -5,6 +5,7 @@ import {
   AgentActionType
 } from '@prisma/client';
 import { LATEST_JOBS_ORDER_BY } from '../../services/jobOrdering.js';
+import { PublicGateService, publicGateJobWhere } from '../../services/publicGate.service.js';
 
 export class AgentRepository {
   async findCandidateProfileByUserId(userId: string) {
@@ -133,9 +134,16 @@ export class AgentRepository {
   }
 
   async searchTopJobs(query?: string) {
+    // Candidate-facing agent surface: public Chennai gate applies.
+    const gate = await PublicGateService.getSnapshot();
     return prisma.job.findMany({
       where: {
         status: 'ACTIVE',
+        OR: [
+          { organizationJobStatus: null },
+          { organizationJobStatus: 'PUBLISHED' as const }
+        ],
+        ...(publicGateJobWhere(gate) as any),
         ...(query ? { title: { contains: query, mode: 'insensitive' } } : {})
       },
       take: 5,

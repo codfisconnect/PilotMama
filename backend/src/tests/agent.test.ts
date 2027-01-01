@@ -81,6 +81,7 @@ test('Sprint 9: AI Career Agent Test Suite', async (t) => {
     data: {
       companyId: comp.id,
       title: 'Senior AI System Architect',
+      location: 'Chennai, India', // Chennai gate: agent search is a public surface
       description: 'Build mission-critical AI agents for career coaching.',
       contentHash: `job-hash-${timestamp}`,
       sourceType: 'DIRECT',

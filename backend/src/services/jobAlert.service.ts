@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import { PublicGateService } from './publicGate.service.js';
+import { isChennaiAreaJob } from '../utils/chennaiArea.js';
+import { LocationFilterService } from './locationFilter.service.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { JobRecommendationService } from './jobRecommendation.service.js';
@@ -76,6 +79,18 @@ export class JobAlertService {
     }
 
     try {
+      // Public Chennai gate: never alert candidates about a job that is
+      // not publicly visible (non-India, or company has no Chennai
+      // opening). A brand-new Chennai job qualifies its company itself.
+      if (!LocationFilterService.evaluate(job, 'india').keep) {
+        return { evaluated: 0, enqueued: 0 };
+      }
+      if (!isChennaiAreaJob(job)) {
+        const gate = await PublicGateService.getSnapshot().catch(() => null);
+        if (!gate || !gate.gatedCompanyIds.has(job.companyId)) {
+          return { evaluated: 0, enqueued: 0 };
+        }
+      }
       // 1. Fetch eligible candidates: verified email, active user, jobAlertsEnabled = true
       const candidateProfiles = await prisma.candidateProfile.findMany({
         where: {

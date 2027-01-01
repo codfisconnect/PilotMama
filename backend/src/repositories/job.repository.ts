@@ -5,6 +5,9 @@ import { logger } from '../utils/logger.js';
 import { withApplicationType } from '../utils/applicationType.js';
 import { env } from '../config/env.js';
 import { jobOrderByForSort } from '../services/jobOrdering.js';
+import { PublicGateService, publicGateJobWhere } from '../services/publicGate.service.js';
+import { cleanCompanyName } from '../utils/companyNameDisplay.js';
+import { jobPath } from '../utils/jobSlug.js';
 
 export interface JobSuggestionItem {
   label: string;
@@ -44,6 +47,14 @@ export interface JobFilterParams {
   page?: number;
   pageSize?: number;
   lightweight?: boolean;
+  /**
+   * Public Chennai gate (default true): only India jobs of companies
+   * with a current Chennai-area opening. Admin/employer workspaces must
+   * use their own scoped repositories, not disable this casually.
+   */
+  publicGate?: boolean;
+  /** Restrict to Chennai-area jobs only (landing/latest surfaces). */
+  chennaiOnly?: boolean;
 }
 
 /**
@@ -399,6 +410,9 @@ export class JobRepositoryV1 {
   public static async getSuggestions(query: string, categories?: string[]): Promise<JobSuggestionItem[]> {
     const q = query.trim();
     if (!q || q.length < 2) return [];
+    // Suggestions are a public surface: same Chennai gate as search.
+    const gate = await PublicGateService.getSnapshot();
+    const gateWhere = publicGateJobWhere(gate) as any;
 
     const cats = categories && categories.length > 0 ? categories.map(c => c.toUpperCase()) : ['SKILL', 'TECHNOLOGY', 'ROLE', 'LOCATION', 'COMPANY'];
     const results: JobSuggestionItem[] = [];
@@ -436,7 +450,8 @@ export class JobRepositoryV1 {
         prisma.job.findMany({
           where: {
             title: { contains: q, mode: 'insensitive' },
-            ...candidateVisibleJobWhere
+            ...candidateVisibleJobWhere,
+            ...gateWhere
           },
           select: { title: true },
           distinct: ['title'],
@@ -462,12 +477,17 @@ export class JobRepositoryV1 {
       promises.push(
         prisma.job.findMany({
           where: {
-            OR: [
-              { location: { contains: q, mode: 'insensitive' } },
-              { city: { contains: q, mode: 'insensitive' } }
-            ],
-            ...candidateVisibleJobWhere
-          },
+            AND: [
+              {
+                OR: [
+                  { location: { contains: q, mode: 'insensitive' } },
+                  { city: { contains: q, mode: 'insensitive' } }
+                ]
+              },
+              candidateVisibleJobWhere,
+              gateWhere
+            ]
+          } as any,
           select: { location: true, city: true },
           distinct: ['location'],
           take: 6
@@ -494,7 +514,7 @@ export class JobRepositoryV1 {
     if (cats.includes('COMPANY')) {
       promises.push(
         prisma.company.findMany({
-          where: { name: { contains: q, mode: 'insensitive' } },
+          where: { name: { contains: q, mode: 'insensitive' }, id: { in: [...gate.gatedCompanyIds] } },
           select: { id: true, name: true },
           take: 5
         }).then(companies => {
@@ -503,8 +523,8 @@ export class JobRepositoryV1 {
             if (!seenValues.has(key)) {
               seenValues.add(key);
               results.push({
-                label: c.name,
-                value: c.name,
+                label: cleanCompanyName(c.name),
+                value: cleanCompanyName(c.name),
                 category: 'COMPANY',
                 id: c.id
               });
@@ -525,6 +545,8 @@ export class JobRepositoryV1 {
 
     // Candidate search is always restricted to candidate-visible jobs;
     // params.status cannot widen it to drafts/paused/closed/expired.
+    // Public Chennai gate (2 Jan 2027): India jobs only, and only from
+    // companies with a current Chennai-area opening.
     const where: Prisma.JobWhereInput = { ...candidateVisibleJobWhere };
 
     const andConditions: Prisma.JobWhereInput[] = [];
@@ -663,6 +685,17 @@ export class JobRepositoryV1 {
       };
     }
 
+    // Public Chennai gate applied LAST so user filters (companyId etc.)
+    // can never widen past it: a gated-out companyId matches nothing.
+    if (params.publicGate !== false) {
+      const gate = await PublicGateService.getSnapshot();
+      const gateWhere = publicGateJobWhere(gate) as any;
+      where.companyId = params.companyId
+        ? (gate.gatedCompanyIds.has(params.companyId) ? params.companyId : { in: [] })
+        : gateWhere.companyId;
+      where.id = params.chennaiOnly ? { in: [...gate.chennaiJobIds] } : gateWhere.id;
+    }
+
     // Latest posted job first, older at the back (postedAt desc, nulls
     // last, createdAt desc tie-break). Explicit sort options keep working
     // with latest-posted as tie-break. See services/jobOrdering.ts.
@@ -684,8 +717,10 @@ export class JobRepositoryV1 {
     const items = rawItems.map((j: any) => {
       const { description, ...rest } = j as any;
       const excerpt = descriptionExcerpt(description);
+      if (rest.company?.name) rest.company = { ...rest.company, name: cleanCompanyName(rest.company.name) };
       return withApplicationType({
         ...rest,
+        url: jobPath(rest),
         description: excerpt,
         descriptionExcerpt: excerpt,
         responsibilities: [],
@@ -709,28 +744,21 @@ export class JobRepositoryV1 {
   /**
    * Mark jobs as EXPIRED if not seen within the grace period (e.g. 14 days).
    *
-   * Scoped to jobs linked to a source created on/after the location-filter
-   * grandfather cutoff. Grandfathered/legacy world jobs (pre-filter source
-   * or no source link) are never aged out by the clock — Salman: whatever
-   * jobs are there, let them be; they expire only when a trustworthy sync
-   * of their own source no longer lists them, or an admin disables/deletes
-   * the source. Employer/staff postings never expire here.
+   * Scope (2 Jan 2027): every INGESTED job, including jobs from sources
+   * created before 2026-12-24 and legacy unlinked ingested jobs — the
+   * grandfather exemption is removed with the Chennai-gate pivot, so a
+   * world job whose source stops listing it (or stops syncing) ages out
+   * like any other. Employer/staff postings never expire here; they are
+   * managed by their owners. Rows are kept (status EXPIRED), so a later
+   * sync that lists the job again reactivates it via upsert.
    */
   public static async expireStaleJobs(thresholdDays: number = env.JOB_EXPIRY_GRACE_DAYS): Promise<number> {
     const cutoffDate = new Date(Date.now() - thresholdDays * 24 * 60 * 60 * 1000);
-    const grandfatherBefore = new Date(env.INGESTION_LOCATION_FILTER_GRANDFATHER_BEFORE);
     const result = await prisma.job.updateMany({
       where: {
         status: JobStatus.ACTIVE,
         createdVia: 'INGESTED',
-        lastSeenAt: { lt: cutoffDate },
-        jobSource: {
-          createdAt: {
-            gte: Number.isNaN(grandfatherBefore.getTime())
-              ? new Date('2026-12-24T00:00:00.000Z')
-              : grandfatherBefore
-          }
-        }
+        lastSeenAt: { lt: cutoffDate }
       },
       data: {
         status: JobStatus.EXPIRED

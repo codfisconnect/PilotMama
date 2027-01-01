@@ -12,23 +12,26 @@ import { LocationFilterService } from '../services/locationFilter.service.js';
 import { JobNormalizationService } from '../services/jobNormalization.service.js';
 
 /**
- * Salman rule (24 Dec 2026): do not delete the other world jobs — whatever
- * jobs are there, let them be. Only active jobs are displayed; a position
- * no longer on the career page must not show on Pilot Mama.
+ * Salman rules: only active jobs are displayed; a position no longer on
+ * the career page must not show. The 24 Dec 2026 grandfather exemption
+ * (world jobs let be) was reversed 2 Jan 2027: the India filter applies
+ * to every source, and publicly only India jobs of companies with a
+ * Chennai opening show (see chennaiGate.test.ts).
  */
 
-describe('Active-jobs-only: grandfathered world sources', () => {
-  it('pre-filter source resolves to filter OFF, even with baked-in chennai override', () => {
+describe('Active-jobs-only: location filter scope (grandfather removed)', () => {
+  it('pre-filter source now resolves to the env mode, not OFF', () => {
     const old = LocationFilterService.resolveModeForSource({
       override: 'chennai',
-      sourceCreatedAt: new Date('2026-11-28T00:00:00.000Z')
+      sourceCreatedAt: new Date('2026-11-28T00:00:00.000Z'),
+      globalMode: 'india'
     });
-    assert.strictEqual(old.mode, 'off');
-    assert.strictEqual(old.grandfathered, true);
-    // World job from that source is kept.
+    assert.strictEqual(old.mode, 'india');
+    assert.strictEqual(old.grandfathered, false);
+    // World job from that source is filtered out under india.
     assert.strictEqual(
       LocationFilterService.evaluate({ location: 'Pittsburgh, PA, United States' }, old.mode).keep,
-      true
+      false
     );
   });
 
@@ -49,13 +52,14 @@ describe('Active-jobs-only: grandfathered world sources', () => {
     );
   });
 
-  it('explicit off override on a new source is honoured', () => {
+  it('explicit off override cannot widen past env india', () => {
     const r = LocationFilterService.resolveModeForSource({
       override: 'off',
       overrideExplicit: true,
-      sourceCreatedAt: new Date('2026-12-25T00:00:00.000Z')
+      sourceCreatedAt: new Date('2026-12-25T00:00:00.000Z'),
+      globalMode: 'india'
     });
-    assert.strictEqual(r.mode, 'off');
+    assert.strictEqual(r.mode, 'india');
     assert.strictEqual(r.grandfathered, false);
   });
 
@@ -179,19 +183,20 @@ describe('Active-jobs-only: DB reconciliation', () => {
     assert.strictEqual(result.expiredCount, 1);
     assert.strictEqual((await prisma.job.findUnique({ where: { id: kept.id } }))?.status, JobStatus.ACTIVE);
     assert.strictEqual((await prisma.job.findUnique({ where: { id: gone.id } }))?.status, JobStatus.EXPIRED);
-    // Public list excludes the expired job, includes the active world job.
+    // Public list excludes both: expired job, and the active world job
+    // (non-India jobs no longer show publicly, 2 Jan 2027 Chennai gate).
     const list = await JobRepositoryV1.searchJobs({ companyId, pageSize: 50 });
     const ids = list.items.map((j: any) => j.id);
-    assert.ok(ids.includes(kept.id));
+    assert.ok(!ids.includes(kept.id));
     assert.ok(!ids.includes(gone.id));
   });
 
-  it('legacy/grandfathered world job is not aged out by stale expiry', async () => {
+  it('legacy world job IS aged out by stale expiry (grandfather removed)', async () => {
     const world = await seedJob('AO-WORLD-STALE', 'Berlin, Germany');
     const longAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
     await prisma.job.update({ where: { id: world.id }, data: { lastSeenAt: longAgo } });
     await JobRepositoryV1.expireStaleJobs(14);
-    assert.strictEqual((await prisma.job.findUnique({ where: { id: world.id } }))?.status, JobStatus.ACTIVE);
+    assert.strictEqual((await prisma.job.findUnique({ where: { id: world.id } }))?.status, JobStatus.EXPIRED);
   });
 
   it('employer/staff jobs are never reconciled away', async () => {

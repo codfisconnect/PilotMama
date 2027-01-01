@@ -2,6 +2,12 @@ import { JobRepositoryV1, JobFilterParams, isCandidateVisibleJob } from '../repo
 import { CompanyRepository } from '../repositories/company.repository.js';
 import { AppError } from '../utils/errors.js';
 import { deriveApplicationType, externalApplyUrl } from '../utils/applicationType.js';
+import { PublicGateService, isPublicJob } from './publicGate.service.js';
+import { cleanCompanyName } from '../utils/companyNameDisplay.js';
+import { jobPath, jobCanonicalUrl } from '../utils/jobSlug.js';
+import { prisma } from '../database/prisma.js';
+
+export interface JobRequester { userId?: string; role?: string }
 
 export class JobQueryService {
   /**
@@ -21,12 +27,34 @@ export class JobQueryService {
   /**
    * Get job by ID with sanitized details and company info
    */
-  public static async getJobById(id: string) {
+  public static async getJobById(id: string, requester?: JobRequester | null) {
     const job = await JobRepositoryV1.findById(id);
-    // Draft/paused/closed/expired jobs are not candidate-visible by ID either
-    // (employers/admins use their own scoped endpoints).
-    if (!job || !isCandidateVisibleJob(job)) {
+    if (!job) {
       throw new AppError('Job not found', 404, 'NOT_FOUND');
+    }
+    // Admin and the owning employer/staff creator keep access to their
+    // own postings (incl. draft/gated-out) so management and application
+    // history never break; everyone else gets the public gate.
+    let privileged = requester?.role === 'ADMIN' ||
+      (!!requester?.userId && (job as any).createdById === requester.userId);
+    if (!privileged && requester?.userId && (job as any).organizationId) {
+      const member = await prisma.employerMember.findFirst({
+        where: { userId: requester.userId, organizationId: (job as any).organizationId },
+        select: { id: true }
+      }).catch(() => null);
+      privileged = !!member;
+    }
+    if (!privileged) {
+      // Draft/paused/closed/expired jobs are not candidate-visible by ID.
+      if (!isCandidateVisibleJob(job)) {
+        throw new AppError('Job not found', 404, 'NOT_FOUND');
+      }
+      // Chennai gate: gated-out job detail is a public 404 (Google must
+      // drop it; the row and any application history stay untouched).
+      const gate = await PublicGateService.getSnapshot();
+      if (!isPublicJob(gate, job)) {
+        throw new AppError('Job not found', 404, 'NOT_FOUND');
+      }
     }
 
     // Format safe response structure
@@ -35,7 +63,7 @@ export class JobQueryService {
       title: job.title,
       company: {
         id: job.company.id,
-        name: job.company.name,
+        name: cleanCompanyName(job.company.name),
         officialDomain: job.company.officialDomain,
         careersUrl: job.company.careersUrl,
         industry: job.company.industry,
@@ -76,6 +104,8 @@ export class JobQueryService {
       applicationUrl: job.applicationUrl || job.sourceUrl,
       applicationType: deriveApplicationType(job as any),
       externalApplyUrl: externalApplyUrl(job as any),
+      url: jobPath(job as any),
+      canonicalUrl: jobCanonicalUrl(job as any),
       organizationId: (job as any).organizationId ?? null,
       createdVia: (job as any).createdVia ?? 'INGESTED',
       screeningQuestions: Array.isArray((job as any).screeningQuestions) ? (job as any).screeningQuestions : [],
@@ -102,8 +132,8 @@ export class JobQueryService {
   /**
    * Get company details with associated sources and jobs count
    */
-  public static async getCompanyById(id: string) {
-    const company = await CompanyRepository.getCompanyWithSources(id);
+  public static async getCompanyById(id: string, requester?: JobRequester | null) {
+    const company = await CompanyRepository.getCompanyWithSources(id, requester);
     if (!company) {
       throw new AppError('Company not found', 404, 'NOT_FOUND');
     }

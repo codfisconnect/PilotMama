@@ -5,6 +5,7 @@ import { JobSourceDiscoveryService, DiscoveryResult, SyncOutcome } from './jobSo
 import crypto from 'crypto';
 import { env } from '../config/env.js';
 import { JobRepositoryV1 } from '../repositories/job.repository.js';
+import { probePausedSources, ProbeResult } from './sourcePause.service.js';
 
 export interface SchedulerRunResult {
   totalSources: number;
@@ -15,6 +16,7 @@ export interface SchedulerRunResult {
   jobsUpdated: number;
   jobsExpired: number;
   staleJobsExpired?: number;
+  pausedProbe?: ProbeResult;
   startedAt: string;
   completedAt: string;
   durationMs: number;
@@ -371,6 +373,21 @@ export class JobSourceSchedulerService {
       } catch (err: any) {
         logger.warn(`[JobSourceScheduler] Stale job expiry failed: ${err.message}`);
         summary.staleJobsExpired = 0;
+      }
+
+      // Bounded probe of paused no-Chennai sources (stalest first, each
+      // at most weekly, PAUSED_SOURCE_PROBE_PER_RUN cap). Discovery-only;
+      // re-enables + syncs only when a Chennai opening appears. Paused
+      // sources are never in the normal queue above, so they are not
+      // hammered. Failure here must not fail the sync run.
+      try {
+        summary.pausedProbe = await probePausedSources(
+          env.PAUSED_SOURCE_PROBE_PER_RUN,
+          configId => this.syncSingleSource(configId),
+          url => JobSourceDiscoveryService.discoverSource(url)
+        );
+      } catch (err: any) {
+        logger.warn(`[JobSourceScheduler] Paused-source probe failed: ${err.message}`);
       }
 
       const completedAt = new Date();

@@ -23,6 +23,7 @@ import { adminRouter } from './modules/admin/admin.routes.js';
 import { jobAlertRouter } from './routes/v1/jobAlert.routes.js';
 import { internalRouter } from './routes/internal.routes.js';
 import { apiRouter as prototypeApiRouter } from './routes/api.routes.js';
+import { seoRouter } from './routes/seo.routes.js';
 import { checkDatabaseConnection } from './database/prisma.js';
 import { logger } from './utils/logger.js';
 
@@ -64,6 +65,9 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// 2b. Public SEO routes (robots.txt, sitemap.xml, bot job HTML, landing)
+app.use(seoRouter);
 
 // 3. V1 Production API Routes
 app.use('/api/v1/auth', authRouter);

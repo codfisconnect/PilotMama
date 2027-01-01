@@ -55,6 +55,7 @@ describe('Employer Lifecycle, Sorting, Safe Deletion & Org Isolation', () => {
       responsibilities: ['Build APIs'],
       preferredQualifications: [],
       skills: ['TypeScript'],
+      location: 'Chennai, India', // Chennai gate: employer company qualifies via its Chennai posting
       remoteType: 'HYBRID',
       employmentType: 'FULL_TIME',
       salaryCurrency: 'INR'

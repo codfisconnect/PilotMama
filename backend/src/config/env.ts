@@ -29,19 +29,26 @@ const envSchema = z.object({
   JOB_EXPIRY_GRACE_DAYS: z.string().optional().default('14').transform(v => Math.min(90, Math.max(1, parseInt(v, 10) || 14))),
   // Career-link ingestion location filter. 'india' keeps every job
   // located in India (all states/cities, generic India, Remote-India)
-  // and drops outside-India; 'chennai' (default) keeps only Chennai /
-  // Tamil Nadu / Remote-India; 'off' ingests every location. Env mode
-  // wins over the baked-in discoveryMetadata.locationFilter; a source
-  // overrides only with locationFilterOverride: true in its metadata.
+  // and drops outside-India; 'chennai' keeps only Chennai / Tamil Nadu /
+  // Remote-India; 'off' ingests every location. Production stays 'india'
+  // (Salman, 2 Jan 2027: companies with a Chennai opening show all their
+  // India jobs). The filter now applies to EVERY source — the old
+  // grandfather exemption for pre-24-Dec-2026 sources is removed, so
+  // world jobs expire on re-sync instead of refreshing forever. A
+  // per-source explicit override is honoured only when it is narrower
+  // than the env mode, never 'off' under 'india'.
   INGESTION_LOCATION_FILTER: z.string().optional().default('chennai').transform(v => {
     const mode = v.trim().toLowerCase();
     return mode === 'off' || mode === 'india' ? mode : 'chennai';
   }),
-  // Sources created before this instant pre-date the Chennai filter and are
-  // grandfathered (filter OFF): their existing world jobs must not be
-  // deleted/aged out for being non-Chennai (Salman, 24 Dec 2026). Sources
-  // added from this date on (Chennai company batches) keep the filter.
+  // Deprecated 2 Jan 2027: kept so existing deployments with this var set
+  // keep booting; it no longer exempts any source from the filter.
   INGESTION_LOCATION_FILTER_GRANDFATHER_BEFORE: z.string().optional().default('2026-12-24T00:00:00.000Z'),
+  // Public Chennai-gate snapshot cache (ms). See publicGate.service.ts.
+  PUBLIC_GATE_CACHE_MS: z.string().optional().default('60000').transform(v => Math.min(600000, Math.max(0, parseInt(v, 10) || 60000))),
+  // Paused no-Chennai sources probed per sync-all run (0 disables the
+  // probe). Each paused source is probed at most once per 7 days.
+  PAUSED_SOURCE_PROBE_PER_RUN: z.string().optional().default('1').transform(v => Math.min(5, Math.max(0, parseInt(v, 10) || 0))),
   // Optional prototype / integration variables
   GEMINI_API_KEY: z.string().optional(),
   // Razorpay Payment Gateway (Sprint 7)

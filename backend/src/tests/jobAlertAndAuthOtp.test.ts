@@ -147,7 +147,7 @@ describe('Job Alert Outbox, Email OTP & Social Auth Suite', () => {
         contentHash: `hash_qa_${timestamp}`,
         title: 'Senior QA Automation Engineer',
         description: 'We are seeking a Senior QA Automation Engineer proficient in Cypress, Selenium, Playwright, and TypeScript. Experience designing CI/CD automated test pipelines required.',
-        location: 'Remote',
+        location: 'Chennai, India', // Chennai gate: alerts only for publicly visible jobs
         sourceType: 'DIRECT',
         sourceName: 'Career Page',
         sourceUrl: 'https://qa-alert-testcorp.com/careers/senior-qa-automation',
@@ -163,7 +163,7 @@ describe('Job Alert Outbox, Email OTP & Social Auth Suite', () => {
         contentHash: `hash_sec_${timestamp}`,
         title: 'Principal Cloud Cyber Security Architect',
         description: 'Lead incident response, zero trust architecture, SIEM threat hunting, Splunk administration, and SOC compliance. CISSP required.',
-        location: 'Remote',
+        location: 'Chennai, India', // Chennai gate: alerts only for publicly visible jobs
         sourceType: 'DIRECT',
         sourceName: 'Career Page',
         sourceUrl: 'https://qa-alert-testcorp.com/careers/cyber-security-architect',
@@ -179,7 +179,7 @@ describe('Job Alert Outbox, Email OTP & Social Auth Suite', () => {
         contentHash: `hash_qa_2_${timestamp}`,
         title: 'Lead Software Development Engineer in Test (SDET)',
         description: 'Looking for a Lead SDET with Cypress, Playwright, TypeScript, and automated testing framework design experience.',
-        location: 'Remote',
+        location: 'Chennai, India', // Chennai gate: alerts only for publicly visible jobs
         sourceType: 'DIRECT',
         sourceName: 'Career Page',
         sourceUrl: 'https://qa-alert-testcorp.com/careers/lead-sdet',

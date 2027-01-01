@@ -164,7 +164,7 @@ describe('Sprint 3: Production Job Discovery + Company/Job Engine Suite', () => 
         title: 'Staff Software Engineer',
         companyName: TEST_COMPANY_NAME,
         companyDomain: TEST_DOMAIN,
-        location: 'Seattle, WA, United States',
+        location: 'Chennai, Tamil Nadu, India', // Chennai gate: public search only shows India jobs of Chennai-hiring companies
         remoteType: 'REMOTE',
         employmentType: 'FULL_TIME',
         salaryMin: 180000,
@@ -268,8 +268,8 @@ describe('Sprint 3: Production Job Discovery + Company/Job Engine Suite', () => 
       });
 
       const staleDate = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
-      // Stale expiry is scoped to post-grandfather sources; grandfathered /
-      // legacy unlinked world jobs are never aged out by the clock.
+      // Stale expiry covers every ingested job (grandfather scope removed
+      // 2 Jan 2027); employer/staff postings are never aged out.
       const freshSource = await prisma.jobSourceConfiguration.create({
         data: {
           companyId: company.id,
