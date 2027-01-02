@@ -2,19 +2,24 @@
   --pm-logo-height-sm: 30px;
   --pm-logo-height-md: 42px;
   --pm-logo-height-lg: 56px;
-  --pm-logo-aspect-ratio: 1024 / 329;
+  --pm-logo-aspect-ratio: 983 / 302;
   --pm-icon-size-sm: 32px;
   --pm-icon-size-md: 40px;
   --pm-icon-size-lg: 52px;
+  --pm-gold: #c9a227;
+  --pm-navy: #0a1f44;
 }
 
-.pilot-mama-logo-wrap {
+/* Transparent logo merges with the background — no box/plate. */
+.pm-logo-sparkle-wrap {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   user-select: none;
   flex-shrink: 0;
   vertical-align: middle;
+  background: transparent;
 }
 
 .pilot-mama-logo-img {
@@ -23,38 +28,87 @@
   aspect-ratio: var(--pm-logo-aspect-ratio);
   object-fit: contain;
   display: block;
-  transition: opacity 0.2s ease;
+  background: transparent;
 }
 
-.pilot-mama-logo-wrap.size-sm {
-  height: var(--pm-logo-height-sm);
-}
-
-.pilot-mama-logo-wrap.size-md {
-  height: var(--pm-logo-height-md);
-}
-
-.pilot-mama-logo-wrap.size-lg {
-  height: var(--pm-logo-height-lg);
-}
+.pilot-mama-logo-wrap.size-sm { height: var(--pm-logo-height-sm); }
+.pilot-mama-logo-wrap.size-md { height: var(--pm-logo-height-md); }
+.pilot-mama-logo-wrap.size-lg { height: var(--pm-logo-height-lg); }
 
 .pilot-mama-icon {
   object-fit: contain;
   display: block;
   flex-shrink: 0;
+  background: transparent;
+}
+.pilot-mama-icon.size-sm { width: var(--pm-icon-size-sm); height: var(--pm-icon-size-sm); }
+.pilot-mama-icon.size-md { width: var(--pm-icon-size-md); height: var(--pm-icon-size-md); }
+.pilot-mama-icon.size-lg { width: var(--pm-icon-size-lg); height: var(--pm-icon-size-lg); }
+
+/*
+ * Sparkling star: every 5s it travels along the top of the logo
+ * left-to-right, sparkles at the top point, then fades out.
+ */
+.pm-logo-sparkle {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  animation: pm-sparkle-travel 5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.pm-logo-sparkle svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  fill: var(--pm-gold);
+  filter: drop-shadow(0 0 4px rgba(201, 162, 39, 0.9)) drop-shadow(0 0 10px rgba(201, 162, 39, 0.45));
+}
+/* fading trail behind the travelling star */
+.pm-logo-sparkle::before {
+  content: '';
+  position: absolute;
+  right: 70%;
+  top: 50%;
+  width: 26px;
+  height: 2px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: linear-gradient(to left, rgba(201, 162, 39, 0.85), transparent);
+}
+/* burst ring at the sparkle point */
+.pm-logo-sparkle-burst {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(201, 162, 39, 0.8);
+  opacity: 0;
+  animation: pm-sparkle-burst 5s ease-out infinite;
 }
 
-.pilot-mama-icon.size-sm {
-  width: var(--pm-icon-size-sm);
-  height: var(--pm-icon-size-sm);
+@keyframes pm-sparkle-travel {
+  0%   { left: 2%;  transform: translateY(3px) scale(0.35) rotate(0deg);   opacity: 0; }
+  6%   { opacity: 1; }
+  18%  { left: 38%; transform: translateY(-4px) scale(0.75) rotate(70deg); opacity: 1; }
+  30%  { left: 72%; transform: translateY(-5px) scale(0.9) rotate(130deg); opacity: 1; }
+  38%  { left: 96%; transform: translateY(-2px) scale(1.55) rotate(180deg); opacity: 1; }
+  46%  { left: 98%; transform: translateY(-1px) scale(0.9) rotate(215deg); opacity: 0.95; }
+  54%  { left: 99%; transform: translateY(0) scale(0.3) rotate(250deg);   opacity: 0; }
+  100% { left: 99%; transform: translateY(0) scale(0.3) rotate(250deg);   opacity: 0; }
+}
+@keyframes pm-sparkle-burst {
+  0%, 34% { transform: scale(0.3); opacity: 0; }
+  40%     { transform: scale(0.8); opacity: 0.9; }
+  54%     { transform: scale(1.7); opacity: 0; }
+  100%    { transform: scale(1.7); opacity: 0; }
 }
 
-.pilot-mama-icon.size-md {
-  width: var(--pm-icon-size-md);
-  height: var(--pm-icon-size-md);
-}
-
-.pilot-mama-icon.size-lg {
-  width: var(--pm-icon-size-lg);
-  height: var(--pm-icon-size-lg);
+@media (prefers-reduced-motion: reduce) {
+  .pm-logo-sparkle,
+  .pm-logo-sparkle-burst { animation: none; opacity: 0; }
 }

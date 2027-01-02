@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { PilotMamaLogo } from '../components/branding/PilotMamaLogo';
 import { Search, MapPin, Building2, Briefcase } from 'lucide-react';
 import { API_V1_BASE } from '../api/config';
 import { jobPath } from '../utils/jobSlug';
@@ -36,6 +37,27 @@ function formatCount(n?: number): string {
   return typeof n === 'number' ? n.toLocaleString('en-IN') : '—';
 }
 
+function useCountUp(target?: number, durationMs = 1200): number {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (typeof target !== 'number') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setValue(target);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+  return value;
+}
+
 function postedLabel(job: LandingJob): string {
   const raw = job.sourcePublishedAt || job.postedAt;
   if (!raw) return '';
@@ -55,6 +77,31 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
   const [data, setData] = useState<LandingData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const mainRef = useRef<HTMLElement | null>(null);
+  const chennaiCount = useCountUp(data?.chennaiJobCount);
+  const companyCount = useCountUp(data?.companyCount);
+  const indiaCount = useCountUp(data?.totalPublicJobs);
+
+  useEffect(() => {
+    const root = mainRef.current;
+    if (!root) return;
+    const els = root.querySelectorAll('.landing-reveal:not(.is-visible)');
+    if (!('IntersectionObserver' in window)) {
+      els.forEach(el => el.classList.add('is-visible'));
+      return;
+    }
+    const io = new IntersectionObserver(
+      entries => entries.forEach(e => {
+        if (e.isIntersecting) {
+          e.target.classList.add('is-visible');
+          io.unobserve(e.target);
+        }
+      }),
+      { threshold: 0.12 }
+    );
+    els.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, [data]);
 
   useEffect(() => {
     let mounted = true;
@@ -100,7 +147,7 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
             onNavigate('landing');
           }}
         >
-          <img src="/brand/pilot-mama-icon-light.webp" alt="" width={36} height={36} />
+          <PilotMamaLogo variant="icon" size="sm" />
           <span>Pilot Mama</span>
         </a>
         <nav className="landing-nav">
@@ -116,8 +163,16 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
         </nav>
       </header>
 
-      <main className="landing-main">
-        <section className="landing-hero">
+      <main className="landing-main" ref={mainRef}>
+        <section className="landing-hero landing-reveal">
+          <div className="landing-hero-decor" aria-hidden="true">
+            <svg className="landing-plane-path" viewBox="0 0 600 120" preserveAspectRatio="none">
+              <path d="M-10 95 C 140 20, 320 130, 470 45 S 590 25, 615 18" />
+            </svg>
+            <svg className="landing-plane" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/></svg>
+            <span className="landing-dot d1" /><span className="landing-dot d2" />
+            <span className="landing-dot d3" /><span className="landing-dot d4" />
+          </div>
           <h1>Jobs in Chennai</h1>
           <p className="landing-sub">
             {data
@@ -134,6 +189,13 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
             />
             <button type="submit">Search jobs</button>
           </form>
+          {data && (
+            <div className="landing-stats" aria-label="Pilot Mama numbers">
+              <div className="landing-stat"><strong>{formatCount(chennaiCount)}</strong><span>Chennai openings</span></div>
+              <div className="landing-stat"><strong>{formatCount(companyCount)}</strong><span>Companies hiring</span></div>
+              <div className="landing-stat"><strong>{formatCount(indiaCount)}</strong><span>India jobs</span></div>
+            </div>
+          )}
           {data && data.areas.length > 0 && (
             <div className="landing-areas" aria-label="Jobs by area">
               {data.areas.map(area => (
@@ -146,15 +208,15 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
           {error && <p className="landing-error">{error}</p>}
         </section>
 
-        <section className="landing-section">
+        <section className="landing-section landing-reveal">
           <div className="landing-section-head">
             <h2>Latest Chennai jobs</h2>
             <button type="button" onClick={() => onNavigate('jobs')}>View all jobs</button>
           </div>
           {!data && !error && <p className="landing-muted">Loading latest jobs…</p>}
           <ul className="landing-jobs">
-            {(data?.latestChennaiJobs || []).map(job => (
-              <li key={job.id}>
+            {(data?.latestChennaiJobs || []).map((job, i) => (
+              <li key={job.id} style={{ animationDelay: `${Math.min(i, 10) * 70}ms` }}>
                 <a
                   href={jobPath(job)}
                   onClick={e => {
@@ -175,14 +237,14 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
         </section>
 
         {data && data.topCompanies.length > 0 && (
-          <section className="landing-section">
+          <section className="landing-section landing-reveal">
             <div className="landing-section-head">
               <h2>Top companies hiring in Chennai</h2>
               <button type="button" onClick={() => onNavigate('companies')}>All companies</button>
             </div>
             <ul className="landing-companies">
-              {data.topCompanies.map(company => (
-                <li key={company.id}>
+              {data.topCompanies.map((company, i) => (
+                <li key={company.id} style={{ animationDelay: `${Math.min(i, 10) * 70}ms` }}>
                   <button type="button" onClick={() => onNavigate('companies', company.id)}>
                     {company.logoUrl ? (
                       <img src={company.logoUrl} alt="" width={32} height={32} loading="lazy" />
