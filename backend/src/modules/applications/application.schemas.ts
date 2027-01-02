@@ -6,6 +6,7 @@ export const ApplicationStatusEnum = z.nativeEnum(ApplicationStatus);
 export const CreateApplicationSchema = z.object({
   jobId: z.string().uuid('Job ID must be a valid UUID'),
   resumeVersionId: z.string().uuid('Resume version ID must be a valid UUID').optional(),
+  resumeId: z.string().uuid().optional(),
   status: ApplicationStatusEnum.optional().default(ApplicationStatus.SAVED),
   externalUrl: z.string().url('External URL must be a valid URL').optional().or(z.literal('')),
   notesSummary: z.string().max(2000, 'Notes summary must not exceed 2000 characters').optional(),
@@ -58,6 +59,7 @@ export const TrackExternalSchema = z.object({
 export const ApplyInternalSchema = z.object({
   jobId: z.string().uuid('Job ID must be a valid UUID'),
   resumeVersionId: z.string().uuid().optional(),
+  resumeId: z.string().uuid().optional(),
   customAnswers: z.record(z.any()).optional(),
   screeningAnswers: z.record(z.any()).optional(),
   notesSummary: z.string().max(2000).optional()

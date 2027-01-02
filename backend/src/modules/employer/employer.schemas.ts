@@ -27,6 +27,8 @@ const employerJobFields = {
   city: z.string().max(100).nullable().optional(),
   department: z.string().max(100).nullable().optional(),
   category: z.string().max(100).nullable().optional(),
+  roleCategory: z.string().max(100).nullable().optional(),
+  openingsCount: z.number().int().min(1).max(10000).optional(),
   openings: z.number().int().min(1).max(10000).optional(),
   remoteType: z.nativeEnum(RemoteType),
   employmentType: z.nativeEnum(EmploymentType),
@@ -39,7 +41,7 @@ const employerJobFields = {
   screeningQuestions: z.array(z.string().max(300)).max(10)
 };
 
-export const createEmployerJobSchema = z.object({
+export const createEmployerJobObjectSchema = z.object({
   ...employerJobFields,
   requirements: employerJobFields.requirements.default([]),
   responsibilities: employerJobFields.responsibilities.default([]),
@@ -51,10 +53,11 @@ export const createEmployerJobSchema = z.object({
   skills: employerJobFields.skills.default([]),
   screeningQuestions: employerJobFields.screeningQuestions.default([])
 });
+export const createEmployerJobSchema = createEmployerJobObjectSchema.transform((v:any)=>({ ...v, category: v.category ?? v.roleCategory, openings: v.openings ?? v.openingsCount ?? 1 }));
 
 // Partial update: every field optional, NO defaults — absent fields stay
 // absent so the repository leaves stored values untouched.
-export const updateEmployerJobSchema = z.object(employerJobFields).partial();
+export const updateEmployerJobSchema = z.object(employerJobFields).partial().transform((v:any)=>{ const o:any={...v}; const c=v.category ?? v.roleCategory; const op=v.openings ?? v.openingsCount; if(c!==undefined)o.category=c; else delete o.category; if(op!==undefined)o.openings=op; else delete o.openings; return o; });
 
 export const updateApplicationStageSchema = z.object({
   stage: z.nativeEnum(EmployerApplicationStage),

@@ -5,6 +5,7 @@ export { ApplicationStatus, ApplicationType };
 export interface CreateApplicationDTO {
   jobId: string;
   resumeVersionId?: string;
+  resumeId?: string;
   status?: ApplicationStatus;
   applicationType?: ApplicationType;
   externalUrl?: string;
@@ -57,6 +58,7 @@ export interface TrackExternalDTO {
 export interface ApplyInternalDTO {
   jobId: string;
   resumeVersionId?: string;
+  resumeId?: string;
   customAnswers?: Record<string, any>;
   /** Alias for customAnswers (employer UI name); accepted on input. */
   screeningAnswers?: Record<string, any>;

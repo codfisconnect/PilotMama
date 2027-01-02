@@ -121,7 +121,8 @@ export class ApplicationService {
     userId: string,
     candidateProfileId: string,
     providedVersionId?: string | null,
-    existingVersionId?: string | null
+    existingVersionId?: string | null,
+    providedResumeId?: string | null
   ): Promise<string | null> {
     if (providedVersionId && String(providedVersionId).trim()) {
       await this.verifyResumeVersionOwnership(providedVersionId, candidateProfileId);
@@ -130,7 +131,9 @@ export class ApplicationService {
     if (existingVersionId) return existingVersionId;
 
     const resumes = await ResumeRepository.findByCandidateId(candidateProfileId);
-    const picked = pickResumeForInternalApply(resumes as ResumeForApply[]);
+    const scoped = providedResumeId ? (resumes as any[]).filter(r=>r.id===providedResumeId) : resumes;
+    if (providedResumeId && scoped.length===0) throw new ForbiddenError('Access denied: You cannot attach a resume belonging to another candidate');
+    const picked = pickResumeForInternalApply(scoped as ResumeForApply[]);
     if (!picked) return null;
     if (picked.latestVersionId) return picked.latestVersionId;
 
@@ -181,7 +184,7 @@ export class ApplicationService {
     const targetStatus = dto.status || 'SAVED';
     let resumeVersionId = dto.resumeVersionId;
     if (isInternalJob && targetStatus === 'APPLIED') {
-      const resolved = await this.resolveResumeVersionId(userId, candidateProfileId, dto.resumeVersionId);
+      const resolved = await this.resolveResumeVersionId(userId, candidateProfileId, dto.resumeVersionId, null, dto.resumeId);
       if (!resolved) {
         throw new BadRequestError('A valid resume is required to submit an internal application.');
       }
@@ -530,7 +533,8 @@ export class ApplicationService {
       userId,
       candidateProfileId,
       dto.resumeVersionId,
-      existing?.resumeVersionId
+      existing?.resumeVersionId,
+      dto.resumeId
     );
     if (!resumeVersionId) {
       throw new BadRequestError('A valid resume is required to submit an internal application.');
