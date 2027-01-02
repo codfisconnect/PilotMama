@@ -1,3 +1,4 @@
+import { pickRichestDescription, descriptionCandidatesFromPayload } from '../utils/descriptionExtraction.js';
 import * as cheerio from 'cheerio';
 import { safeFetchUrl } from '../utils/safeFetch.js';
 import { FieldMapperService, DiscoveredFieldMapping } from './fieldMapper.service.js';
@@ -632,8 +633,10 @@ export class JobSourceDiscoveryService {
           if (exactSourceUrl && (!mapped.sourceUrl || mapped.sourceUrl === defaults.careersUrl)) {
             mapped.sourceUrl = exactSourceUrl;
           }
-          const richRawDesc = rawItem.description ||
-            (rawItem.rawPayload && (rawItem.rawPayload.jobDesc || rawItem.rawPayload.jobDescription || rawItem.rawPayload.jobDescriptionHtml || rawItem.rawPayload.descriptionPlain || rawItem.rawPayload.content || rawItem.rawPayload.descriptionText || rawItem.rawPayload.details));
+          const richRawDesc = pickRichestDescription(mapped.title, [
+            rawItem.description,
+            ...descriptionCandidatesFromPayload(rawItem.rawPayload)
+          ]);
           if (richRawDesc && (!mapped.descriptionText || mapped.descriptionText === mapped.title || mapped.descriptionText.length < richRawDesc.length)) {
             mapped.descriptionText = richRawDesc;
           }

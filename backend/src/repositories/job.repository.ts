@@ -4,9 +4,13 @@ import { NormalizedJobData } from '../services/jobNormalization.service.js';
 import { logger } from '../utils/logger.js';
 import { withApplicationType } from '../utils/applicationType.js';
 import { env } from '../config/env.js';
-import { jobOrderByForSort } from '../services/jobOrdering.js';
+import {
+  tokenizeQuery, wordBoundaryPattern, tokenSearchesDescription,
+  SCORE_WEIGHTS, FRESHER_TITLE_PATTERN, FRESHER_DESCRIPTION_PATTERN,
+  INTERNSHIP_TITLE_PATTERN, descriptionIsThin, titleKeywords
+} from '../services/jobSearchRanking.js';
 import { PublicGateService, publicGateJobWhere } from '../services/publicGate.service.js';
-import { cleanCompanyName } from '../utils/companyNameDisplay.js';
+import { cleanCompanyName, isJunkCompanyName } from '../utils/companyNameDisplay.js';
 import { jobPath } from '../utils/jobSlug.js';
 
 export interface JobSuggestionItem {
@@ -34,6 +38,10 @@ export interface JobFilterParams {
   city?: string;
   remoteType?: RemoteType;
   employmentType?: EmploymentType;
+  /** Public alias for employmentType, e.g. jobType=internship. */
+  jobType?: string;
+  /** Derived fresher filter (title/description/experienceMin<=1). */
+  fresher?: boolean;
   experienceMin?: number;
   experienceMax?: number;
   salaryMin?: number;
@@ -516,9 +524,9 @@ export class JobRepositoryV1 {
         prisma.company.findMany({
           where: { name: { contains: q, mode: 'insensitive' }, id: { in: [...gate.gatedCompanyIds] } },
           select: { id: true, name: true },
-          take: 5
+          take: 10
         }).then(companies => {
-          for (const c of companies) {
+          for (const c of companies.filter(c => !isJunkCompanyName(c.name)).slice(0, 5)) {
             const key = `comp:${c.name.toLowerCase()}`;
             if (!seenValues.has(key)) {
               seenValues.add(key);
@@ -538,197 +546,307 @@ export class JobRepositoryV1 {
     return results.slice(0, 15);
   }
 
+  /**
+   * Public job search (audit fix B, 2 Jan 2027).
+   *
+   * One raw-SQL pass over the gated set:
+   * - Word-boundary token matching (Postgres `\y`): HR no longer
+   *   matches Kotak sales codes/HRR, React no longer matches
+   *   Reactive, intern no longer matches International. Title/company/
+   *   skill/location are trigram-indexed; description is scanned only
+   *   for tokens of length >= 4 (short tokens there are noise) and
+   *   only inside the already-gated company set.
+   * - Relevance: title > skill > company > location > description,
+   *   plus a Chennai-area boost (see jobSearchRanking.ts). Default
+   *   order (no keyword, sortBy latest/relevance) is Chennai-area
+   *   first, then latest posted — the audit found Bhiwadi/
+   *   Muzaffarnagar/Dehradun on top for a Chennai product.
+   * - Exact duplicates (normalised title + company + location) are
+   *   collapsed with DISTINCT ON, keeping the best-ranked copy;
+   *   count(*) OVER () gives the deduped total for pagination.
+   * - fresher=true and internship jobType are derived from
+   *   title/description/experienceMin because ingested
+   *   employmentType/experience fields are mostly defaults/null
+   *   (internship filter returned 0, fresher returned 4).
+   * - Non-India country filters are ignored: public jobs are
+   *   India-only by gate, so country=US previously returned a dead 0.
+   * - location=Chennai means the whole Chennai area (same set as the
+   *   landing count), fixing landing 4,502 vs filter 4,259.
+   */
   public static async searchJobs(params: JobFilterParams) {
     const page = Math.max(1, params.page || 1);
     const pageSize = Math.min(100, Math.max(1, params.pageSize || 20));
     const skip = (page - 1) * pageSize;
 
-    // Candidate search is always restricted to candidate-visible jobs;
-    // params.status cannot widen it to drafts/paused/closed/expired.
-    // Public Chennai gate (2 Jan 2027): India jobs only, and only from
-    // companies with a current Chennai-area opening.
-    const where: Prisma.JobWhereInput = { ...candidateVisibleJobWhere };
+    const gate = await PublicGateService.getSnapshot();
+    const conditions: Prisma.Sql[] = [
+      Prisma.sql`j.status = 'ACTIVE'`,
+      Prisma.sql`(j.organization_job_status IS NULL OR j.organization_job_status::text = 'PUBLISHED')`
+    ];
+    // Id sets travel as one JSON param each (ANY over jsonb elements)
+    // instead of thousands of bind parameters.
+    const idSet = (ids: Set<string>) =>
+      Prisma.sql`(SELECT jsonb_array_elements_text(${JSON.stringify([...ids])}::jsonb))`;
 
-    const andConditions: Prisma.JobWhereInput[] = [];
-
-    // Structured Skills/Technologies filter (OR within same category)
-    const allSkills = [...(params.skills || []), ...(params.technologies || [])].filter(Boolean);
-    if (allSkills.length > 0) {
-      andConditions.push({
-        OR: allSkills.map(sk => ({
-          OR: [
-            { skills: { some: { skill: { name: { contains: sk.trim(), mode: 'insensitive' } } } } },
-            { title: { contains: sk.trim(), mode: 'insensitive' } }
-          ]
-        }))
-      });
-    }
-
-    // Structured Roles filter (OR within same category)
-    if (params.roles && params.roles.length > 0) {
-      andConditions.push({
-        OR: params.roles.map(r => ({
-          title: { contains: r.trim(), mode: 'insensitive' }
-        }))
-      });
-    }
-
-    // Structured Locations filter (OR within same category)
-    if (params.locations && params.locations.length > 0) {
-      andConditions.push({
-        OR: params.locations.map(loc => ({
-          OR: [
-            { location: { contains: loc.trim(), mode: 'insensitive' } },
-            { city: { contains: loc.trim(), mode: 'insensitive' } },
-            { stateProvince: { contains: loc.trim(), mode: 'insensitive' } },
-            { country: { contains: loc.trim(), mode: 'insensitive' } }
-          ]
-        }))
-      });
-    }
-
-    // Structured Companies filter (OR within same category)
-    if (params.companies && params.companies.length > 0) {
-      andConditions.push({
-        OR: params.companies.map(c => ({
-          company: { name: { contains: c.trim(), mode: 'insensitive' } }
-        }))
-      });
-    }
-
-    // Free text search fallback (OR across fields)
-    const freeText = (params.q || params.query)?.trim();
-    if (freeText) {
-      andConditions.push({
-        OR: [
-          // P2: no description ILIKE scan by default (seq-scan on multi-KB
-          // text); title/company/skills/location are trigram-indexed.
-          { title: { contains: freeText, mode: 'insensitive' } },
-          { location: { contains: freeText, mode: 'insensitive' } },
-          { company: { name: { contains: freeText, mode: 'insensitive' } } },
-          { skills: { some: { skill: { name: { contains: freeText, mode: 'insensitive' } } } } }
-        ]
-      });
-    }
-
-    if (andConditions.length > 0) {
-      where.AND = andConditions;
-    }
-
-    if (params.title) {
-      where.title = { contains: params.title.trim(), mode: 'insensitive' };
-    }
-
-    if (params.companyId) {
-      where.companyId = params.companyId;
-    }
-
-    if (params.companyName) {
-      where.company = { name: { contains: params.companyName.trim(), mode: 'insensitive' } };
-    }
-
-    if (params.country) {
-      where.country = { contains: params.country.trim(), mode: 'insensitive' };
-    }
-
-    if (params.city) {
-      where.city = { contains: params.city.trim(), mode: 'insensitive' };
-    }
-
-    if (params.location) {
-      where.location = { contains: params.location.trim(), mode: 'insensitive' };
-    }
-
-    if (params.remoteType) {
-      where.remoteType = params.remoteType;
-    }
-
-    if (params.employmentType) {
-      where.employmentType = params.employmentType;
-    }
-
-    if (params.sourceType) {
-      where.sourceType = params.sourceType.toUpperCase();
-    }
-
-    if (params.salaryCurrency) {
-      where.salaryCurrency = params.salaryCurrency.toUpperCase();
-    }
-
-    if (params.experienceMin !== undefined) {
-      where.experienceMin = { gte: params.experienceMin };
-    }
-
-    if (params.experienceMax !== undefined) {
-      where.experienceMax = { lte: params.experienceMax };
-    }
-
-    if (params.salaryMin !== undefined) {
-      where.salaryMin = { gte: params.salaryMin };
-    }
-
-    if (params.salaryMax !== undefined) {
-      where.salaryMax = { lte: params.salaryMax };
-    }
-
-    if (params.postedAfter) {
-      where.postedAt = { gte: params.postedAfter };
-    }
-
-    if (params.skill) {
-      where.skills = {
-        some: {
-          skill: {
-            name: { contains: params.skill.trim(), mode: 'insensitive' }
-          }
-        }
-      };
-    }
-
-    // Public Chennai gate applied LAST so user filters (companyId etc.)
-    // can never widen past it: a gated-out companyId matches nothing.
     if (params.publicGate !== false) {
-      const gate = await PublicGateService.getSnapshot();
-      const gateWhere = publicGateJobWhere(gate) as any;
-      where.companyId = params.companyId
-        ? (gate.gatedCompanyIds.has(params.companyId) ? params.companyId : { in: [] })
-        : gateWhere.companyId;
-      where.id = params.chennaiOnly ? { in: [...gate.chennaiJobIds] } : gateWhere.id;
+      conditions.push(Prisma.sql`j.company_id = ANY(${idSet(gate.gatedCompanyIds)})`);
+      if (params.chennaiOnly) {
+        conditions.push(Prisma.sql`j.id = ANY(${idSet(gate.chennaiJobIds)})`);
+      } else if (gate.nonIndiaJobIds.size <= gate.publicJobIds.size) {
+        conditions.push(Prisma.sql`j.id <> ALL(${idSet(gate.nonIndiaJobIds)})`);
+      } else {
+        conditions.push(Prisma.sql`j.id = ANY(${idSet(gate.publicJobIds)})`);
+      }
+    } else if (params.chennaiOnly) {
+      conditions.push(Prisma.sql`j.id = ANY(${idSet(gate.chennaiJobIds)})`);
     }
 
-    // Latest posted job first, older at the back (postedAt desc, nulls
-    // last, createdAt desc tie-break). Explicit sort options keep working
-    // with latest-posted as tie-break. See services/jobOrdering.ts.
-    const orderBy = jobOrderByForSort(params.sortBy);
+    const likeContains = (value: string) =>
+      `%${value.trim().replace(/[%_\\]/g, '\\$&')}%`;
+    const skillMatch = (skill: string) => {
+      const pattern = wordBoundaryPattern(skill.trim());
+      return Prisma.sql`(EXISTS (
+        SELECT 1 FROM job_skills js JOIN skills s ON s.id = js.skill_id
+        WHERE js.job_id = j.id AND s.name ~* ${pattern}
+      ) OR j.title ~* ${pattern})`;
+    };
 
-    const [total, rawItems] = await Promise.all([
-      prisma.job.count({ where }),
-      prisma.job.findMany({
-        where,
-        skip,
-        take: pageSize,
-        orderBy,
-        // Slim list payload by default (detail endpoint returns full text).
-        // description is selected only to build a short excerpt, then stripped.
-        select: { ...jobListSelect, description: true }
-      })
-    ]);
+    // Free text: AND across tokens, OR across fields, word boundaries.
+    const freeText = (params.q || params.query)?.trim();
+    const tokens = tokenizeQuery(freeText);
+    const scoreParts: Prisma.Sql[] = [
+      Prisma.sql`(CASE WHEN j.id = ANY(${idSet(gate.chennaiJobIds)}) THEN ${SCORE_WEIGHTS.chennaiBoost} ELSE 0 END)`
+    ];
+    if (freeText && tokens.length > 1) {
+      scoreParts.push(
+        Prisma.sql`(CASE WHEN j.title ~* ${wordBoundaryPattern(freeText)} THEN ${SCORE_WEIGHTS.phraseInTitle} ELSE 0 END)`
+      );
+    }
+    for (const token of tokens) {
+      const pattern = wordBoundaryPattern(token);
+      const fieldMatches: Prisma.Sql[] = [
+        Prisma.sql`j.title ~* ${pattern}`,
+        Prisma.sql`c.name ~* ${pattern}`,
+        Prisma.sql`EXISTS (
+          SELECT 1 FROM job_skills js JOIN skills s ON s.id = js.skill_id
+          WHERE js.job_id = j.id AND s.name ~* ${pattern}
+        )`,
+        Prisma.sql`(coalesce(j.location, '') ~* ${pattern} OR coalesce(j.city, '') ~* ${pattern})`
+      ];
+      scoreParts.push(
+        Prisma.sql`(CASE WHEN j.title ~* ${pattern} THEN ${SCORE_WEIGHTS.title} ELSE 0 END)`,
+        Prisma.sql`(CASE WHEN EXISTS (
+          SELECT 1 FROM job_skills js JOIN skills s ON s.id = js.skill_id
+          WHERE js.job_id = j.id AND s.name ~* ${pattern}
+        ) THEN ${SCORE_WEIGHTS.skill} ELSE 0 END)`,
+        Prisma.sql`(CASE WHEN c.name ~* ${pattern} THEN ${SCORE_WEIGHTS.company} ELSE 0 END)`,
+        Prisma.sql`(CASE WHEN coalesce(j.location, '') ~* ${pattern} OR coalesce(j.city, '') ~* ${pattern} THEN ${SCORE_WEIGHTS.location} ELSE 0 END)`
+      );
+      if (tokenSearchesDescription(token)) {
+        fieldMatches.push(Prisma.sql`j.description ~* ${pattern}`);
+        scoreParts.push(
+          Prisma.sql`(CASE WHEN j.description ~* ${pattern} THEN ${SCORE_WEIGHTS.description} ELSE 0 END)`
+        );
+      }
+      conditions.push(Prisma.sql`(${Prisma.join(fieldMatches, ' OR ')})`);
+    }
 
-    const items = rawItems.map((j: any) => {
-      const { description, ...rest } = j as any;
-      const excerpt = descriptionExcerpt(description);
-      if (rest.company?.name) rest.company = { ...rest.company, name: cleanCompanyName(rest.company.name) };
-      return withApplicationType({
-        ...rest,
-        url: jobPath(rest),
-        description: excerpt,
-        descriptionExcerpt: excerpt,
-        responsibilities: [],
-        requirements: [],
-        preferredQualifications: [],
-        screeningQuestions: []
+    const allSkills = [...(params.skills || []), ...(params.technologies || [])]
+      .map(s => s.trim()).filter(Boolean);
+    if (allSkills.length > 0) {
+      conditions.push(Prisma.sql`(${Prisma.join(allSkills.map(skillMatch), ' OR ')})`);
+    }
+    if (params.skill?.trim()) {
+      conditions.push(skillMatch(params.skill));
+    }
+    if (params.roles?.length) {
+      conditions.push(Prisma.sql`(${Prisma.join(
+        params.roles.map(r => Prisma.sql`j.title ~* ${wordBoundaryPattern(r.trim())}`),
+        ' OR '
+      )})`);
+    }
+    if (params.locations?.length) {
+      conditions.push(Prisma.sql`(${Prisma.join(
+        params.locations.map(loc => {
+          const term = loc.trim().toLowerCase();
+          if (term === 'chennai' || term === 'madras') {
+            return Prisma.sql`j.id = ANY(${idSet(gate.chennaiJobIds)})`;
+          }
+          const like = likeContains(loc);
+          return Prisma.sql`(j.location ILIKE ${like} OR j.city ILIKE ${like} OR j.state_province ILIKE ${like} OR j.country ILIKE ${like})`;
+        }),
+        ' OR '
+      )})`);
+    }
+    if (params.companies?.length) {
+      conditions.push(Prisma.sql`(${Prisma.join(
+        params.companies.map(c => Prisma.sql`c.name ILIKE ${likeContains(c)}`),
+        ' OR '
+      )})`);
+    }
+    if (params.title?.trim()) {
+      conditions.push(Prisma.sql`j.title ILIKE ${likeContains(params.title)}`);
+    }
+    if (params.companyId) {
+      conditions.push(Prisma.sql`j.company_id = ${params.companyId}`);
+    }
+    if (params.companyName?.trim()) {
+      conditions.push(Prisma.sql`c.name ILIKE ${likeContains(params.companyName)}`);
+    }
+    if (params.country?.trim()) {
+      const country = params.country.trim().toLowerCase();
+      const isIndia = country === 'india' || country === 'in' || country === 'ind';
+      // Public jobs are India-only by gate; a non-India country option
+      // is ignored instead of returning a dead-end 0 (audit fix B).
+      if (isIndia && params.publicGate === false) {
+        conditions.push(Prisma.sql`(j.country ILIKE '%india%' OR upper(coalesce(j.country, '')) = 'IN' OR j.location ILIKE '%india%')`);
+      }
+    }
+    if (params.city?.trim()) {
+      const like = likeContains(params.city);
+      conditions.push(Prisma.sql`(j.city ILIKE ${like} OR j.location ILIKE ${like})`);
+    }
+    if (params.location?.trim()) {
+      const term = params.location.trim().toLowerCase();
+      if (term === 'chennai' || term === 'madras') {
+        // Whole Chennai area, same set the landing counts.
+        conditions.push(Prisma.sql`j.id = ANY(${idSet(gate.chennaiJobIds)})`);
+      } else {
+        const like = likeContains(params.location);
+        conditions.push(Prisma.sql`(j.location ILIKE ${like} OR j.city ILIKE ${like})`);
+      }
+    }
+    const validRemote = ['REMOTE', 'HYBRID', 'ON_SITE', 'UNKNOWN'];
+    if (params.remoteType && validRemote.includes(params.remoteType)) {
+      conditions.push(Prisma.sql`j.remote_type::text = ${params.remoteType}`);
+    }
+    // jobType is the public alias; internship matches intern titles
+    // too because ingested employment_type is a FULL_TIME default.
+    const rawJobType = (params.jobType || params.employmentType || '')
+      .toString().trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (rawJobType === 'INTERNSHIP' || rawJobType === 'INTERN') {
+      conditions.push(Prisma.sql`(j.employment_type::text = 'INTERNSHIP' OR j.title ~* ${INTERNSHIP_TITLE_PATTERN})`);
+    } else if (['FULL_TIME', 'PART_TIME', 'CONTRACT', 'TEMPORARY', 'OTHER'].includes(rawJobType)) {
+      conditions.push(Prisma.sql`j.employment_type::text = ${rawJobType}`);
+    }
+    if (params.fresher) {
+      conditions.push(Prisma.sql`(
+        (j.experience_min IS NOT NULL AND j.experience_min <= 1)
+        OR j.employment_type::text = 'INTERNSHIP'
+        OR j.title ~* ${FRESHER_TITLE_PATTERN}
+        OR j.description ~* ${FRESHER_DESCRIPTION_PATTERN}
+      )`);
+    }
+    if (params.sourceType?.trim()) {
+      conditions.push(Prisma.sql`j.source_type = ${params.sourceType.trim().toUpperCase()}`);
+    }
+    if (params.salaryCurrency?.trim()) {
+      conditions.push(Prisma.sql`upper(coalesce(j.salary_currency, '')) = ${params.salaryCurrency.trim().toUpperCase()}`);
+    }
+    // Experience overlap semantics: experienceMax = "I have at most X
+    // years" (never show a job requiring more; unknown stays visible
+    // because ingested experience is mostly null), experienceMin =
+    // "job should accept someone with at least X years".
+    if (params.experienceMax !== undefined && Number.isFinite(params.experienceMax)) {
+      conditions.push(Prisma.sql`(j.experience_min IS NULL OR j.experience_min <= ${params.experienceMax})`);
+    }
+    if (params.experienceMin !== undefined && Number.isFinite(params.experienceMin)) {
+      conditions.push(Prisma.sql`(j.experience_max IS NULL OR j.experience_max >= ${params.experienceMin})`);
+    }
+    // Salary filters only match jobs that state a salary (honest:
+    // almost no ingested job does; see audit).
+    if (params.salaryMin !== undefined && Number.isFinite(params.salaryMin)) {
+      conditions.push(Prisma.sql`coalesce(j.salary_max, j.salary_min) >= ${params.salaryMin}`);
+    }
+    if (params.salaryMax !== undefined && Number.isFinite(params.salaryMax)) {
+      conditions.push(Prisma.sql`coalesce(j.salary_min, j.salary_max) <= ${params.salaryMax}`);
+    }
+    if (params.postedAfter) {
+      conditions.push(Prisma.sql`j.posted_at >= ${params.postedAfter}`);
+    }
+    if (params.postedBefore) {
+      conditions.push(Prisma.sql`j.posted_at <= ${params.postedBefore}`);
+    }
+
+    const rankOrder = Prisma.sql`score DESC, is_chennai DESC, posted_at DESC NULLS LAST, created_at DESC, id DESC`;
+    const sortOrder =
+      params.sortBy === 'oldest'
+        ? Prisma.sql`posted_at ASC NULLS LAST, created_at ASC, id ASC`
+        : params.sortBy === 'salary'
+          ? Prisma.sql`salary_max DESC NULLS LAST, ${rankOrder}`
+          : params.sortBy === 'company'
+            ? Prisma.sql`company_name ASC, ${rankOrder}`
+            : params.sortBy === 'location'
+              ? Prisma.sql`location ASC NULLS LAST, ${rankOrder}`
+              : rankOrder;
+
+    const cte = Prisma.sql`
+      WITH filtered AS (
+        SELECT
+          j.id, j.company_id, j.title, j.location, j.city,
+          j.posted_at, j.created_at, j.salary_max,
+          c.name AS company_name,
+          (j.id = ANY(${idSet(gate.chennaiJobIds)})) AS is_chennai,
+          (${Prisma.join(scoreParts, ' + ')}) AS score,
+          trim(regexp_replace(lower(j.title), '[^a-z0-9]+', ' ', 'g')) AS norm_title,
+          trim(regexp_replace(lower(coalesce(j.location, j.city, '')), '[^a-z0-9]+', ' ', 'g')) AS norm_location
+        FROM jobs j
+        JOIN companies c ON c.id = j.company_id
+        WHERE ${Prisma.join(conditions, ' AND ')}
+      ),
+      deduped AS (
+        SELECT DISTINCT ON (norm_title, company_id, norm_location) *
+        FROM filtered
+        ORDER BY norm_title, company_id, norm_location, ${sortOrder}
+      )`;
+
+    const rows = await prisma.$queryRaw<{ id: string; is_chennai: boolean; total: bigint }[]>(
+      Prisma.sql`${cte}
+        SELECT id, is_chennai, count(*) OVER () AS total
+        FROM deduped
+        ORDER BY ${sortOrder}
+        LIMIT ${pageSize} OFFSET ${skip}`
+    );
+
+    let total = rows.length > 0 ? Number(rows[0].total) : 0;
+    if (rows.length === 0 && page > 1) {
+      const counted = await prisma.$queryRaw<{ total: bigint }[]>(
+        Prisma.sql`${cte} SELECT count(*) AS total FROM deduped`
+      );
+      total = Number(counted[0]?.total || 0);
+    }
+
+    const orderedIds = rows.map(r => r.id);
+    const chennaiById = new Map(rows.map(r => [r.id, r.is_chennai]));
+    const rawItems = orderedIds.length
+      ? await prisma.job.findMany({
+          where: { id: { in: orderedIds } },
+          // Slim list payload; description only for excerpt/thin flag.
+          select: { ...jobListSelect, description: true }
+        })
+      : [];
+    const byId = new Map((rawItems as any[]).map(j => [j.id, j]));
+
+    const items = orderedIds
+      .map(id => byId.get(id))
+      .filter(Boolean)
+      .map((j: any) => {
+        const { description, ...rest } = j as any;
+        const excerpt = descriptionExcerpt(description);
+        if (rest.company?.name) rest.company = { ...rest.company, name: cleanCompanyName(rest.company.name) };
+        return withApplicationType({
+          ...rest,
+          url: jobPath(rest),
+          description: excerpt,
+          descriptionExcerpt: excerpt,
+          descriptionIsThin: descriptionIsThin(rest.title, description),
+          isChennaiArea: chennaiById.get(rest.id) ?? false,
+          responsibilities: [],
+          requirements: [],
+          preferredQualifications: [],
+          screeningQuestions: []
+        });
       });
-    });
 
     return {
       items,
@@ -739,6 +857,82 @@ export class JobRepositoryV1 {
         totalPages: Math.ceil(total / pageSize)
       }
     };
+  }
+
+  /**
+   * Similar Chennai-area jobs for the detail page: same company or
+   * shared significant title keywords (word-boundary), Chennai-area
+   * only, exact duplicates collapsed, best matches first.
+   */
+  public static async findSimilarChennaiJobs(
+    job: { id: string; title: string; companyId: string },
+    limit = 6
+  ) {
+    const gate = await PublicGateService.getSnapshot();
+    const keywords = titleKeywords(job.title);
+    const matchParts: Prisma.Sql[] = [Prisma.sql`j.company_id = ${job.companyId}`];
+    const scoreParts: Prisma.Sql[] = [
+      Prisma.sql`(CASE WHEN j.company_id = ${job.companyId} THEN 5 ELSE 0 END)`
+    ];
+    for (const keyword of keywords) {
+      const pattern = wordBoundaryPattern(keyword);
+      matchParts.push(Prisma.sql`j.title ~* ${pattern}`);
+      scoreParts.push(
+        Prisma.sql`(CASE WHEN j.title ~* ${pattern} THEN 10 ELSE 0 END)`
+      );
+    }
+    const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      WITH candidates AS (
+        SELECT
+          j.id, j.company_id, j.posted_at, j.created_at,
+          trim(regexp_replace(lower(j.title), '[^a-z0-9]+', ' ', 'g')) AS norm_title,
+          trim(regexp_replace(lower(coalesce(j.location, j.city, '')), '[^a-z0-9]+', ' ', 'g')) AS norm_location,
+          (${Prisma.join(scoreParts, ' + ')}) AS score
+        FROM jobs j
+        WHERE j.status = 'ACTIVE'
+          AND (j.organization_job_status IS NULL OR j.organization_job_status::text = 'PUBLISHED')
+          AND j.id <> ${job.id}
+          AND j.id = ANY((SELECT jsonb_array_elements_text(${JSON.stringify([...gate.chennaiJobIds])}::jsonb)))
+          AND (${Prisma.join(matchParts, ' OR ')})
+      ),
+      deduped AS (
+        SELECT DISTINCT ON (norm_title, company_id, norm_location) *
+        FROM candidates
+        ORDER BY norm_title, company_id, norm_location,
+          score DESC, posted_at DESC NULLS LAST, created_at DESC, id DESC
+      )
+      SELECT id FROM deduped
+      ORDER BY score DESC, posted_at DESC NULLS LAST, created_at DESC, id DESC
+      LIMIT ${Math.max(1, Math.min(20, limit))}`);
+
+    const orderedIds = rows.map(r => r.id);
+    if (orderedIds.length === 0) return [];
+    const rawItems = await prisma.job.findMany({
+      where: { id: { in: orderedIds } },
+      select: jobListSelect as any
+    });
+    const byId = new Map((rawItems as any[]).map(j => [j.id, j]));
+    return orderedIds
+      .map(id => byId.get(id))
+      .filter(Boolean)
+      .map((j: any) => ({
+        id: j.id,
+        title: j.title,
+        company: j.company
+          ? { id: j.company.id, name: cleanCompanyName(j.company.name), logoUrl: j.company.logoUrl }
+          : null,
+        location: j.location,
+        city: j.city,
+        employmentType: j.employmentType,
+        jobType: j.employmentType,
+        remoteType: j.remoteType,
+        workMode: j.remoteType,
+        postedAt: j.postedAt,
+        salaryMin: j.salaryMin != null ? Number(j.salaryMin) : null,
+        salaryMax: j.salaryMax != null ? Number(j.salaryMax) : null,
+        salaryCurrency: j.salaryCurrency,
+        url: jobPath(j)
+      }));
   }
 
   /**

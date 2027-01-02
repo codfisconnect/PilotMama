@@ -6,6 +6,7 @@ import { logger } from '../../utils/logger.js';
 import { safeParseJson } from '../../utils/safeJson.js';
 import { DateExtractionService } from '../dateExtraction.service.js';
 import { identityDomain, prettifySlug } from '../companyName.js';
+import { richestDescriptionFromPayload } from '../../utils/descriptionExtraction.js';
 
 export class SmartRecruitersAdapter implements IJobSourceStrategy {
   public readonly name = 'SMARTRECRUITERS_ADAPTER';
@@ -63,7 +64,9 @@ export class SmartRecruitersAdapter implements IJobSourceStrategy {
             workMode: item.location?.remote ? 'REMOTE' : undefined,
             department: item.department?.label || undefined,
             employmentType: item.typeOfEmployment?.label || 'FULL_TIME',
-            description: item.jobAd?.sections?.jobDescription?.text || undefined,
+            // Postings list usually omits jobAd (detail-only); when sections
+            // are present, keep qualifications/additional too.
+            description: richestDescriptionFromPayload(item.name || '', item) || item.name || 'Job Opening',
             applicationUrl: `https://jobs.smartrecruiters.com/${companyIdentifier}/${item.id}`,
             postedAt: dateResult.sourcePublishedAt || undefined,
             sourcePublishedAt: dateResult.sourcePublishedAt,

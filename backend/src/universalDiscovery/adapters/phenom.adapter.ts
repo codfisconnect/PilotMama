@@ -1,3 +1,4 @@
+import { richestDescriptionFromPayload } from '../../utils/descriptionExtraction.js';
 import { IJobSourceStrategy, StrategyContext, StrategyExecutionResult } from '../strategy.interface.js';
 import { safeFetchUrl } from '../../utils/safeFetch.js';
 import { CompletenessEstimatorService } from '../completenessEstimator.service.js';
@@ -209,12 +210,10 @@ export class PhenomAdapter implements IJobSourceStrategy {
       location = [item.city, item.state, item.country].filter(Boolean).join(', ');
     }
 
+    // Richest field wins: teaser-first ordering stored a 1-2 line
+    // teaser even when the full description was in the payload.
     const description =
-      item.ml_job_parser?.descriptionTeaser ||
-      item.descriptionTeaser ||
-      item.description ||
-      item.jobDescription ||
-      title;
+      richestDescriptionFromPayload(title, item) || title;
 
     // Build application / view link
     let appUrl = item.applyUrl || item.externalApplyUrl || item.url;

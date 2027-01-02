@@ -59,7 +59,11 @@ export function mapTurbohireJob(item: any, host: string): DiscoveredJobRaw | nul
     department: item.Department || item.department || item.DepartmentName || undefined,
     employmentType: item.JobType || item.jobType || item.EmploymentType || undefined,
     experience: item.Experience || item.experience || undefined,
-    description: stripHtml(item.JobDescription || item.description || item.Description) || title,
+    description: stripHtml(
+      item.JobDescription || item.JobDescriptionHtml || item.DescriptionHtml ||
+      item.descriptionHtml || item.AboutJob || item.JobSummary ||
+      item.description || item.Description
+    ) || title,
     applicationUrl: id != null ? `https://${host}/job/${id}` : `https://${host}/`,
     postedAt: parseDateSafe(item.PostedDate || item.postedDate || item.CreatedDate || item.PublishedDate),
     rawPayload: item

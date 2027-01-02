@@ -1,3 +1,4 @@
+import { richestDescriptionFromPayload } from '../../utils/descriptionExtraction.js';
 import { IJobSourceStrategy, StrategyContext, StrategyExecutionResult } from '../strategy.interface.js';
 import { safeFetchUrl } from '../../utils/safeFetch.js';
 import { CompletenessEstimatorService } from '../completenessEstimator.service.js';
@@ -114,7 +115,9 @@ export class OracleRecruitingAdapter implements IJobSourceStrategy {
           country: req.PrimaryLocationCountry || undefined,
           workMode: req.WorkplaceType || undefined,
           employmentType: req.JobType || req.JobSchedule || undefined,
-          description: req.ShortDescriptionStr || req.ExternalResponsibilitiesStr || title,
+          // ShortDescriptionStr is often empty/short in the list payload;
+          // combine every section the payload already carries.
+          description: richestDescriptionFromPayload(title, req) || title,
           applicationUrl: jobUrl,
           url: jobUrl,
           postedAt: req.PostedDate ? new Date(req.PostedDate) : undefined,

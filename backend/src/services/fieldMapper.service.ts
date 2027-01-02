@@ -1,3 +1,7 @@
+import {
+  pickRichestDescription, descriptionCandidatesFromPayload
+} from '../utils/descriptionExtraction.js';
+
 export interface DiscoveredFieldMapping {
   externalJobIdField?: string;
   titleField?: string;
@@ -270,23 +274,18 @@ export class FieldMapperService {
     // Intelligently derive clean title (e.g. "JR1041997 Database Engineer (Open)" -> "Database Engineer")
     const title = this.cleanTitle(rawTitle, externalJobId);
 
-    // Description text resolution: inspect direct field, summary, or fall back to structured responsibilities/requirements
-    let descriptionVal = getVal(mapping.descriptionField) || getVal(mapping.summaryField);
-    if (!descriptionVal) {
-      // Check alternative known keys directly on rawRecord if not mapped
-      descriptionVal = rawRecord.jobDesc ||
-        rawRecord.jobDescriptionHtml ||
-        rawRecord.descriptionPlain ||
-        rawRecord.descriptionHtml ||
-        rawRecord.descriptionText ||
-        rawRecord.content ||
-        rawRecord.details ||
-        rawRecord.shortDescriptionStr ||
-        rawRecord.ShortDescriptionStr ||
-        rawRecord.externalResponsibilitiesStr ||
-        rawRecord.ExternalResponsibilitiesStr ||
-        rawRecord.jobAd?.sections?.jobDescription?.text;
-    }
+    // Description text resolution (audit fix B): pick the RICHEST
+    // candidate already in the record, not the first mapped field.
+    // A mapped teaser/short field previously won over the full text,
+    // and plain `description`/`jobDescription` keys were not checked
+    // at all when no descriptionField was mapped (title-only pages).
+    const descriptionCandidates = [
+      getVal(mapping.descriptionField),
+      getVal(mapping.summaryField),
+      ...descriptionCandidatesFromPayload(rawRecord)
+    ].filter(v => typeof v === 'string' && v.trim().length > 0) as string[];
+    let descriptionVal: string | undefined =
+      pickRichestDescription(title, descriptionCandidates) || undefined;
 
     let descriptionText = '';
     if (descriptionVal) {

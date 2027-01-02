@@ -3,6 +3,10 @@ import * as cheerio from 'cheerio';
 import { IConnectorJobRaw } from '../jobSources/v1/jobSourceConnector.interface.js';
 import { RemoteType, EmploymentType } from '@prisma/client';
 import { DateExtractionService } from '../universalDiscovery/dateExtraction.service.js';
+import {
+  pickRichestDescription, descriptionCandidatesFromPayload, parseExperienceFromText
+} from '../utils/descriptionExtraction.js';
+import { isInternshipJob } from './jobSearchRanking.js';
 
 export interface NormalizedJobData {
   title: string;
@@ -195,12 +199,31 @@ export class JobNormalizationService {
    */
   public static normalize(raw: IConnectorJobRaw): NormalizedJobData {
     const cleanTitle = (raw.title || '').trim();
-    const sanitizedDescription = this.sanitizeHtml(raw.descriptionHtml) || (raw.descriptionText || '').trim() || cleanTitle;
+    // Richest description already present in the fetched payload
+    // (audit fix B): mappings sometimes kept a teaser/short field or
+    // dropped sectioned text (Lever lists, Oracle sections,
+    // SmartRecruiters jobAd) that rawPayload still carries.
+    const richestRaw = pickRichestDescription(cleanTitle, [
+      raw.descriptionHtml,
+      raw.descriptionText,
+      ...descriptionCandidatesFromPayload((raw as any).rawPayload)
+    ]);
+    const sanitizedDescription = this.sanitizeHtml(richestRaw) || cleanTitle;
     const cleanLocation = raw.location?.trim();
     const locParts = this.parseLocation(cleanLocation);
 
     const remoteType = this.normalizeRemoteType(raw.remoteType, cleanLocation, cleanTitle);
-    const employmentType = this.normalizeEmploymentType(raw.employmentType);
+    let employmentType = this.normalizeEmploymentType(raw.employmentType);
+    // Ingested employmentType is usually a FULL_TIME default; an
+    // intern title is stronger evidence (internship filter was 0).
+    if (employmentType === EmploymentType.FULL_TIME && isInternshipJob({ title: cleanTitle })) {
+      employmentType = EmploymentType.INTERNSHIP;
+    }
+    // Structured experience is mostly missing in ingestion; parse an
+    // explicit range from the posting text when present.
+    const parsedExperience = raw.experienceMin === undefined
+      ? parseExperienceFromText(`${cleanTitle}. ${sanitizedDescription}`)
+      : undefined;
 
     const contentHash = this.computeContentHash(
       raw.companyName || '',
@@ -246,8 +269,8 @@ export class JobNormalizationService {
       salaryMin: raw.salaryMin,
       salaryMax: raw.salaryMax,
       salaryCurrency: raw.salaryCurrency,
-      experienceMin: raw.experienceMin,
-      experienceMax: raw.experienceMax,
+      experienceMin: raw.experienceMin ?? parsedExperience?.experienceMin,
+      experienceMax: raw.experienceMax ?? parsedExperience?.experienceMax,
       education: raw.education,
       postedAt,
       sourcePublishedAt,
