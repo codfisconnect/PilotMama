@@ -422,7 +422,7 @@ export const AdminJobs: React.FC<AdminJobsProps> = ({ initialCompanyFilter }) =>
                 <input required value={obTitle} onChange={e => setObTitle(e.target.value)} style={{ display: 'block', width: '100%', padding: '10px', marginTop: '4px', borderRadius: '8px' }} />
               </label>
               <label>Location
-                <input value={obLocation} onChange={e => setObLocation(e.target.value)} placeholder="Bengaluru, India" style={{ display: 'block', width: '100%', padding: '10px', marginTop: '4px', borderRadius: '8px' }} />
+                <input value={obLocation} onChange={e => setObLocation(e.target.value)} placeholder="Chennai, India" style={{ display: 'block', width: '100%', padding: '10px', marginTop: '4px', borderRadius: '8px' }} />
               </label>
               <label>Skills (comma-separated)
                 <input value={obSkills} onChange={e => setObSkills(e.target.value)} style={{ display: 'block', width: '100%', padding: '10px', marginTop: '4px', borderRadius: '8px' }} />

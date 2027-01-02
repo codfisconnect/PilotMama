@@ -188,3 +188,7 @@
   color: var(--text-primary);
   font-size: 0.9375rem;
 }
+
+@media (max-width: 560px) {
+  .job-form-grid { grid-template-columns: 1fr !important; }
+}

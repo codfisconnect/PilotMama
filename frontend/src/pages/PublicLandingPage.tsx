@@ -130,6 +130,15 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
     onNavigate('job-detail', job.id);
   };
 
+  const openEmployer = () => {
+    if (isAuthenticated) {
+      onNavigate('employer');
+      return;
+    }
+    window.history.pushState({}, '', '/register?role=employer');
+    onNavigate('auth');
+  };
+
   const openArea = (label: string) => {
     window.history.pushState({}, '', `/jobs?location=${encodeURIComponent(label)}`);
     onNavigate('jobs');
@@ -153,6 +162,9 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
         <nav className="landing-nav">
           <button type="button" onClick={() => onNavigate('jobs')}>Jobs</button>
           <button type="button" onClick={() => onNavigate('companies')}>Companies</button>
+          <button type="button" className="landing-employers" onClick={openEmployer}>
+            For Employers
+          </button>
           <button
             type="button"
             className="landing-login"
@@ -205,6 +217,10 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
               ))}
             </div>
           )}
+          <p className="landing-employer-cta">
+            Hiring in Chennai?{' '}
+            <button type="button" onClick={openEmployer}>Post a job — it is free to start</button>
+          </p>
           {error && <p className="landing-error">{error}</p>}
         </section>
 
@@ -270,6 +286,9 @@ export const PublicLandingPage: React.FC<Props> = ({ onNavigate, isAuthenticated
           <p>
             Pilot Mama lists jobs only from companies with a current Chennai opening.
             Browse free — login only to apply or save a job.
+          </p>
+          <p className="landing-footer-employer">
+            <button type="button" onClick={openEmployer}>For Employers — Post a job</button>
           </p>
         </footer>
       </main>

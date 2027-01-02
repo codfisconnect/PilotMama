@@ -74,9 +74,19 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
   const [inviteTitle, setInviteTitle] = useState<string>('');
   const [invitingMember, setInvitingMember] = useState<boolean>(false);
 
-  // Onboarding Form State
-  const [onboardingName, setOnboardingName] = useState<string>('');
-  const [onboardingDomain, setOnboardingDomain] = useState<string>('');
+  // Onboarding Form State — prefilled from employer registration so the
+  // company details collected there are not asked again blank.
+  const savedRegistration = (() => {
+    try {
+      return JSON.parse(window.localStorage.getItem('pm_employer_registration') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const [onboardingName, setOnboardingName] = useState<string>(savedRegistration.companyName || '');
+  const [onboardingDomain, setOnboardingDomain] = useState<string>(savedRegistration.companyWebsite || '');
+  const [onboardingIndustry, setOnboardingIndustry] = useState<string>(savedRegistration.industry || '');
+  const [onboardingCompanySize, setOnboardingCompanySize] = useState<string>(savedRegistration.companySize || '');
   const [onboardingSubmitting, setOnboardingSubmitting] = useState<boolean>(false);
 
   // New Job Modal State
@@ -85,14 +95,36 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
   const [newJobTitle, setNewJobTitle] = useState<string>('');
   const [newJobDesc, setNewJobDesc] = useState<string>('');
   const [newJobLoc, setNewJobLoc] = useState<string>('');
-  const [newJobDept, setNewJobDept] = useState<string>('Engineering');
-  const [newJobRoleCategory, setNewJobRoleCategory] = useState<string>('Software Development');
-  const [newJobWorkMode, setNewJobWorkMode] = useState<string>('Hybrid');
-  const [newJobExperience, setNewJobExperience] = useState<string>('2 - 5 years');
-  const [newJobSalary, setNewJobSalary] = useState<string>('₹ 12,00,000 - 18,00,000 P.A.');
-  const [newJobOpenings, setNewJobOpenings] = useState<string>('2');
-  const [newJobSkills, setNewJobSkills] = useState<string>('Java, Selenium, Automation Testing, CI/CD');
-  const [newJobScreeningQuestions, setNewJobScreeningQuestions] = useState<string>('How many years of relevant experience do you have?, What is your current notice period?');
+  const [newJobDept, setNewJobDept] = useState<string>('');
+  const [newJobRoleCategory, setNewJobRoleCategory] = useState<string>('');
+  const [newJobWorkMode, setNewJobWorkMode] = useState<string>('');
+  const [newJobExperience, setNewJobExperience] = useState<string>('');
+  const [newJobSalary, setNewJobSalary] = useState<string>('');
+  const [newJobOpenings, setNewJobOpenings] = useState<string>('');
+  const [newJobSkills, setNewJobSkills] = useState<string>('');
+  const [newJobScreeningQuestions, setNewJobScreeningQuestions] = useState<string>('');
+  const [jobFormError, setJobFormError] = useState<string | null>(null);
+
+  const resetJobForm = () => {
+    setEditingJobId(null);
+    setNewJobTitle('');
+    setNewJobDesc('');
+    setNewJobLoc('');
+    setNewJobDept('');
+    setNewJobRoleCategory('');
+    setNewJobWorkMode('');
+    setNewJobExperience('');
+    setNewJobSalary('');
+    setNewJobOpenings('');
+    setNewJobSkills('');
+    setNewJobScreeningQuestions('');
+    setJobFormError(null);
+  };
+
+  const openCreateJob = () => {
+    resetJobForm();
+    setShowJobModal(true);
+  };
 
 
   const loadEmployerData = async () => {
@@ -147,10 +179,15 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
     try {
       setOnboardingSubmitting(true);
       setError(null);
+      const website = onboardingDomain.trim() || undefined;
       await apiClient.createEmployerOrg({
-        name: onboardingName,
-        domain: onboardingDomain || undefined
+        name: onboardingName.trim(),
+        domain: website ? website.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') : undefined,
+        website,
+        industry: onboardingIndustry.trim() || undefined,
+        companySize: onboardingCompanySize.trim() || undefined
       });
+      try { window.localStorage.removeItem('pm_employer_registration'); } catch { /* ignore */ }
       await loadEmployerData();
     } catch (err: any) {
       setError(err.message || 'Failed to register employer organization');
@@ -164,22 +201,24 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
     const title = newJobTitle.trim();
     const description = newJobDesc.trim();
     if (title.length < 3) {
-      alert('Job title must be at least 3 characters.');
+      setJobFormError('Job title must be at least 3 characters.');
       return;
     }
     if (description.length < 20) {
-      alert('Job description must be at least 20 characters.');
+      setJobFormError('Job description must be at least 20 characters.');
       return;
     }
 
     const workModeUpper = (newJobWorkMode || '').toUpperCase();
-    const remoteType = workModeUpper.includes('HYBRID')
-      ? 'HYBRID'
-      : workModeUpper.includes('REMOTE')
-        ? 'REMOTE'
-        : (workModeUpper.includes('SITE') || workModeUpper.includes('ONSITE') || workModeUpper.includes('ON_SITE'))
-          ? 'ON_SITE'
-          : 'UNKNOWN';
+    const remoteType = !workModeUpper
+      ? undefined
+      : workModeUpper.includes('HYBRID')
+        ? 'HYBRID'
+        : workModeUpper.includes('REMOTE')
+          ? 'REMOTE'
+          : (workModeUpper.includes('SITE') || workModeUpper.includes('ONSITE') || workModeUpper.includes('ON_SITE'))
+            ? 'ON_SITE'
+            : undefined;
 
     const expNums = (newJobExperience || '').match(/\d+/g)?.map(Number) || [];
     const experienceMin = expNums.length >= 1 ? expNums[0] : undefined;
@@ -199,14 +238,18 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
 
     const skillsList = newJobSkills.split(',').map(s => s.trim()).filter(Boolean);
 
+    const openingsParsed = parseInt(newJobOpenings, 10);
     const payload = {
       title,
       description,
       location: newJobLoc.trim() || undefined,
+      department: newJobDept.trim() || undefined,
+      roleCategory: newJobRoleCategory.trim() || undefined,
+      openingsCount: Number.isFinite(openingsParsed) && openingsParsed > 0 ? openingsParsed : undefined,
       remoteType,
       salaryMin,
       salaryMax,
-      salaryCurrency,
+      salaryCurrency: salNums.length > 0 ? salaryCurrency : undefined,
       experienceMin,
       experienceMax,
       skills: skillsList,
@@ -215,7 +258,16 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
       screeningQuestions: newJobScreeningQuestions.split(',').map(q => q.trim()).filter(Boolean)
     };
 
+    const friendlyError = (err: any): string => {
+      const raw = String(err?.message || err?.code || '');
+      if (/verif/i.test(raw) && /email/i.test(raw)) {
+        return 'Please verify your email first, then publish this job. ' + raw;
+      }
+      return raw || 'Failed to save job. Please try again.';
+    };
+    let publishError: string | null = null;
     try {
+      setJobFormError(null);
       if (editingJobId) {
         await apiClient.updateEmployerJob(editingJobId, payload);
         setActionSuccess(`Job "${title}" updated.`);
@@ -229,27 +281,75 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
         try {
           await apiClient.updateEmployerJobStatus(createdJobId, 'publish');
           setActionSuccess(`Job "${title}" successfully published! Candidates can apply directly.`);
-        } catch {
-          setActionSuccess(`Job "${title}" saved as draft — an owner/admin can publish it.`);
+        } catch (publishErr: any) {
+          // Show the real reason (e.g. email not verified) instead of a
+          // silent "saved as draft" — the job is a draft until fixed.
+          // Kept aside and re-shown after reload (which clears errors).
+          publishError = friendlyError(publishErr);
+          setActionSuccess(`Job "${title}" saved as draft — it is not live yet.`);
         }
       }
       setShowJobModal(false);
-      setEditingJobId(null);
-      setNewJobTitle('');
-      setNewJobDesc('');
+      resetJobForm();
       await loadEmployerData();
+      if (publishError) setError(publishError);
     } catch (err: any) {
-      alert(err.message || 'Failed to save job');
+      setJobFormError(friendlyError(err));
     }
   };
 
   const handleEditJob = (job: any) => {
+    setJobFormError(null);
     setEditingJobId(job.id);
     setNewJobTitle(job.title || '');
     setNewJobDesc(job.description || '');
     setNewJobLoc(job.location || '');
-    setNewJobSkills((job.requirements || []).join(', '));
-    setNewJobScreeningQuestions(Array.isArray(job.screeningQuestions) ? job.screeningQuestions.join(', ') : '');
+    setNewJobDept(job.department || '');
+    setNewJobRoleCategory(job.roleCategory || job.category || '');
+    const modeRaw = String(job.workMode || job.remoteType || '').toUpperCase();
+    setNewJobWorkMode(
+      modeRaw.includes('HYBRID') ? 'Hybrid'
+        : modeRaw.includes('REMOTE') ? 'Remote'
+          : (modeRaw.includes('SITE') || modeRaw.includes('ONSITE')) ? 'Onsite'
+            : ''
+    );
+    if (typeof job.experience === 'string' && job.experience.trim()) {
+      setNewJobExperience(job.experience);
+    } else if (job.experienceMin != null && job.experienceMax != null) {
+      setNewJobExperience(`${job.experienceMin} - ${job.experienceMax} years`);
+    } else if (job.experienceMin != null) {
+      setNewJobExperience(`${job.experienceMin} years`);
+    } else if (job.experienceMax != null) {
+      setNewJobExperience(`0 - ${job.experienceMax} years`);
+    } else {
+      setNewJobExperience('');
+    }
+    if (typeof job.salary === 'string' && job.salary.trim()) {
+      setNewJobSalary(job.salary);
+    } else if (job.salaryMin != null || job.salaryMax != null) {
+      const symbol = job.salaryCurrency === 'GBP' ? '£'
+        : job.salaryCurrency === 'AED' ? 'AED '
+          : job.salaryCurrency === 'USD' ? '$' : '₹ ';
+      const fmt = (n: number) => Number(n).toLocaleString('en-IN');
+      setNewJobSalary(
+        job.salaryMin != null && job.salaryMax != null
+          ? `${symbol}${fmt(job.salaryMin)} - ${fmt(job.salaryMax)} P.A.`
+          : `${symbol}${fmt(job.salaryMin ?? job.salaryMax)} P.A.`
+      );
+    } else {
+      setNewJobSalary('');
+    }
+    const openings = job.openingsCount ?? job.openings;
+    setNewJobOpenings(openings != null ? String(openings) : '');
+    const skillNames = (Array.isArray(job.skills) && job.skills.length > 0 ? job.skills : (job.requirements || []))
+      .map((s: any) => (typeof s === 'string' ? s : s?.name))
+      .filter(Boolean);
+    setNewJobSkills(skillNames.join(', '));
+    setNewJobScreeningQuestions(
+      Array.isArray(job.screeningQuestions)
+        ? job.screeningQuestions.join(', ')
+        : (job.screeningQuestions || '')
+    );
     setShowJobModal(true);
   };
 
@@ -258,7 +358,10 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
       await apiClient.updateEmployerJobStatus(jobId, action);
       await loadEmployerData();
     } catch (err: any) {
-      alert(err.message || 'Action failed');
+      const raw = String(err?.message || '');
+      setError(/verif/i.test(raw) && /email/i.test(raw)
+        ? 'Please verify your email first, then publish this job. ' + raw
+        : raw || 'Action failed. Please try again.');
     }
   };
 
@@ -271,7 +374,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
       setApplicants(list.map((a: any) => ({
         ...a,
         stage: a.reviews?.[0]?.stage || 'NEW',
-        screeningAnswers: a.customAnswers || {}
+        screeningAnswers: a.screeningAnswers || a.customAnswers || {}
       })));
     } catch (err: any) {
       alert(err.message || 'Failed to fetch applicants');
@@ -388,10 +491,10 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
         <div className="onboarding-box">
           <Building size={48} color="var(--accent-primary)" style={{ margin: '0 auto 1.5rem' }} />
           <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.75rem' }}>
-            Register Employer Organization
+            Set up your company
           </h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-            Set up your organization tenant to post jobs, manage recruitment pipelines, and review verified candidate applications.
+            Set up your company to post jobs and see candidate applications.
           </p>
 
           {error && (
@@ -402,7 +505,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
 
           <form onSubmit={handleCreateOrg}>
             <div className="form-field">
-              <label className="form-label">Company / Organization Name</label>
+              <label className="form-label">Company name</label>
               <input
                 className="form-input"
                 type="text"
@@ -413,13 +516,33 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
               />
             </div>
             <div className="form-field">
-              <label className="form-label">Official Domain (Optional)</label>
+              <label className="form-label">Company website (optional)</label>
               <input
                 className="form-input"
                 type="text"
-                placeholder="e.g. acmeworks.com"
+                placeholder="e.g. https://yourcompany.com"
                 value={onboardingDomain}
                 onChange={(e) => setOnboardingDomain(e.target.value)}
+              />
+            </div>
+            <div className="form-field">
+              <label className="form-label">Industry (optional)</label>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="e.g. Technology & IT"
+                value={onboardingIndustry}
+                onChange={(e) => setOnboardingIndustry(e.target.value)}
+              />
+            </div>
+            <div className="form-field">
+              <label className="form-label">Company size (optional)</label>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="e.g. 50-200"
+                value={onboardingCompanySize}
+                onChange={(e) => setOnboardingCompanySize(e.target.value)}
               />
             </div>
             <button
@@ -428,7 +551,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
               className="action-btn action-primary"
               style={{ width: '100%', padding: '0.875rem', marginTop: '1rem' }}
             >
-              {onboardingSubmitting ? 'Registering...' : 'Complete Organization Setup'}
+              {onboardingSubmitting ? 'Registering...' : 'Save company and continue'}
             </button>
           </form>
         </div>
@@ -474,7 +597,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
             </div>
             <div>
               <div className="metric-val">{metrics.jobs.draft}</div>
-              <div className="metric-label">Draft Roles</div>
+              <div className="metric-label">Draft jobs</div>
             </div>
           </div>
           <div className="metric-card">
@@ -564,7 +687,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
           }}
         >
           <Users size={16} />
-          <span>Team & Roles</span>
+          <span>Team</span>
         </button>
       </div>
 
@@ -589,18 +712,18 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
             <div className="section-head-bar">
               <h2 className="section-title">Job Openings ({jobs.length})</h2>
               <button
-                onClick={() => setShowJobModal(true)}
+                onClick={openCreateJob}
                 className="action-btn action-primary"
                 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               >
                 <PlusCircle size={16} />
-                Create Role
+                Post a job
               </button>
             </div>
 
             {jobs.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-                No jobs posted yet. Connect your careers page or create your first role directly.
+                No jobs posted yet. Connect your careers page or post your first job.
               </div>
             ) : (
               <div style={{ overflowX: 'auto' }}>
@@ -641,7 +764,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                               onClick={() => handleViewApplicants(job.id)}
                               className="action-btn action-outline"
                             >
-                              View Pipeline
+                              View applicants
                             </button>
                             {(job.organizationJobStatus === 'DRAFT' || job.organizationJobStatus === 'PAUSED' || job.organizationJobStatus === 'CLOSED') && (
                               <button
@@ -705,13 +828,13 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
             <div className="employer-section">
               <div className="section-head-bar">
                 <h2 className="section-title">
-                  Candidate Pipeline ({applicants.length} Applicants)
+                  Applicants ({applicants.length})
                 </h2>
                 <button
                   onClick={() => setSelectedJobId(null)}
                   className="action-btn action-outline"
                 >
-                  Close Pipeline
+                  Close
                 </button>
               </div>
 
@@ -727,8 +850,8 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                         <th>Candidate</th>
                         <th>Contact & Location</th>
                         <th>Submitted Resume</th>
-                        <th>Screening Answers</th>
-                        <th>Recruitment Stage</th>
+                        <th>Answers</th>
+                        <th>Stage</th>
                         <th>Applied Date</th>
                       </tr>
                     </thead>
@@ -744,17 +867,35 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                             <div style={{ color: 'var(--text-muted)' }}>{app.candidateProfile.phone || app.candidateProfile.location || '—'}</div>
                           </td>
                           <td style={{ fontSize: '0.8125rem' }}>
-                            <span style={{ fontWeight: 600 }}>{app.resumeVersion?.versionName || 'Master Resume'}</span>
+                            <span style={{ fontWeight: 600 }}>{app.resumeVersion?.versionName || app.resumeVersion?.title || 'Resume'}</span>
+                            {(app.resumeVersion || app.resumeDownloadUrl || app.resumeId) && (
+                              <div style={{ marginTop: '4px' }}>
+                                <button
+                                  type="button"
+                                  className="action-btn action-outline"
+                                  style={{ padding: '3px 10px', fontSize: '0.75rem' }}
+                                  onClick={async () => {
+                                    try {
+                                      await apiClient.downloadEmployerApplicantResume(app.id, app.resumeDownloadUrl);
+                                    } catch (err: any) {
+                                      setError(err?.message || 'Could not download this resume. Please try again.');
+                                    }
+                                  }}
+                                >
+                                  Download resume
+                                </button>
+                              </div>
+                            )}
                           </td>
                           <td style={{ fontSize: '0.75rem', maxWidth: '200px' }}>
-                            {app.screeningAnswers && Object.keys(app.screeningAnswers).length > 0 ? (
-                              Object.entries(app.screeningAnswers).map(([k, v], idx) => (
+                            {(app.screeningAnswers || app.customAnswers) && Object.keys(app.screeningAnswers || app.customAnswers).length > 0 ? (
+                              Object.entries(app.screeningAnswers || app.customAnswers).map(([k, v], idx) => (
                                 <div key={idx} style={{ marginBottom: '2px' }}>
                                   <strong>{k.slice(0, 25)}...:</strong> {String(v)}
                                 </div>
                               ))
                             ) : (
-                              <span style={{ color: 'var(--text-muted)' }}>None required</span>
+                              <span style={{ color: 'var(--text-muted)' }}>No answers</span>
                             )}
                           </td>
                           <td>
@@ -842,7 +983,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
         </div>
       )}
 
-      {/* TAB 3: Candidate Talent Discovery */}
+      {/* TAB 3: Find candidates */}
       {activeTab === 'candidates' && (
         <div className="employer-section">
           <div className="section-head-bar">
@@ -872,7 +1013,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
             <input
               className="form-input"
               style={{ width: '180px' }}
-              placeholder="Location (e.g. Bengaluru)"
+              placeholder="Location (e.g. Chennai)"
               value={candidateLocationFilter}
               onChange={(e) => setCandidateLocationFilter(e.target.value)}
             />
@@ -938,7 +1079,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
         <div className="employer-section">
           <div className="section-head-bar">
             <div>
-              <h2 className="section-title">Team Members & Access Control</h2>
+              <h2 className="section-title">Team members</h2>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
                 Manage recruitment permissions across recruiters, hiring managers, and administrators.
               </p>
@@ -1014,46 +1155,51 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem', overflowY: 'auto' }}>
           <div style={{ background: 'var(--bg-surface)', padding: '2rem', borderRadius: 'var(--radius-lg)', width: '100%', maxWidth: '680px', maxHeight: '90vh', overflowY: 'auto' }}>
             <h3 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1.25rem' }}>
-              {editingJobId ? 'Edit Job Opening' : 'Post a New Job Opening (Internal Job)'}
+              {editingJobId ? 'Edit job' : 'Post a new job'}
             </h3>
+            {jobFormError && (
+              <div role="alert" style={{ padding: '0.75rem 1rem', background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: 'var(--radius-md)', marginBottom: '1rem', fontWeight: 600 }}>
+                {jobFormError}
+              </div>
+            )}
             <form onSubmit={handleCreateJob} style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem' }}>
               <div className="form-field">
-                <label className="form-label">Job Title / Role</label>
+                <label className="form-label">Job title</label>
                 <input
                   className="form-input"
                   required
-                  placeholder="e.g. Senior QA Automation Engineer"
+                  placeholder="e.g. QA Engineer"
                   value={newJobTitle}
                   onChange={(e) => setNewJobTitle(e.target.value)}
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="job-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div className="form-field">
                   <label className="form-label">Department</label>
                   <input
                     className="form-input"
-                    placeholder="Engineering & QA"
+                    placeholder="e.g. Engineering (optional)"
                     value={newJobDept}
                     onChange={(e) => setNewJobDept(e.target.value)}
                   />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Role Category</label>
+                  <label className="form-label">Job category</label>
                   <input
                     className="form-input"
-                    placeholder="Software Testing / QA"
+                    placeholder="e.g. Software Testing (optional)"
                     value={newJobRoleCategory}
                     onChange={(e) => setNewJobRoleCategory(e.target.value)}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="job-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div className="form-field">
                   <label className="form-label">Location</label>
                   <LocationInput
-                    placeholder="e.g. Bengaluru, Karnataka, India"
+                    placeholder="e.g. Chennai, Tamil Nadu, India"
                     inputClassName="form-input"
                     value={newJobLoc}
                     onChange={setNewJobLoc}
@@ -1065,7 +1211,9 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                     className="form-input"
                     value={newJobWorkMode}
                     onChange={(e) => setNewJobWorkMode(e.target.value)}
+                    aria-label="Work mode"
                   >
+                    <option value="">Select work mode (optional)</option>
                     <option value="Hybrid">Hybrid</option>
                     <option value="Remote">Remote</option>
                     <option value="Onsite">Onsite</option>
@@ -1073,12 +1221,12 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+              <div className="job-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
                 <div className="form-field">
                   <label className="form-label">Experience Required</label>
                   <input
                     className="form-input"
-                    placeholder="3 - 6 Years"
+                    placeholder="e.g. 2 - 5 years (optional)"
                     value={newJobExperience}
                     onChange={(e) => setNewJobExperience(e.target.value)}
                   />
@@ -1087,17 +1235,18 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                   <label className="form-label">Salary Range</label>
                   <input
                     className="form-input"
-                    placeholder="₹ 14,00,000 - 22,00,000 P.A."
+                    placeholder="e.g. ₹ 6,00,000 - 9,00,000 P.A. (optional)"
                     value={newJobSalary}
                     onChange={(e) => setNewJobSalary(e.target.value)}
                   />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Openings Count</label>
+                  <label className="form-label">How many openings?</label>
                   <input
                     className="form-input"
                     type="number"
                     min="1"
+                    placeholder="e.g. 1"
                     value={newJobOpenings}
                     onChange={(e) => setNewJobOpenings(e.target.value)}
                   />
@@ -1105,32 +1254,32 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
               </div>
 
               <div className="form-field">
-                <label className="form-label">Required Skills (Comma-separated)</label>
+                <label className="form-label">Skills needed (separate with commas)</label>
                 <input
                   className="form-input"
-                  placeholder="Java, Selenium, Playwright, CI/CD"
+                  placeholder="e.g. React, TypeScript (optional)"
                   value={newJobSkills}
                   onChange={(e) => setNewJobSkills(e.target.value)}
                 />
               </div>
 
               <div className="form-field">
-                <label className="form-label">Screening Questions (Comma-separated)</label>
+                <label className="form-label">Questions for candidates (separate with commas)</label>
                 <input
                   className="form-input"
-                  placeholder="How many years of test automation experience do you possess?, What is your current notice period?"
+                  placeholder="Optional — separate questions with commas"
                   value={newJobScreeningQuestions}
                   onChange={(e) => setNewJobScreeningQuestions(e.target.value)}
                 />
               </div>
 
               <div className="form-field">
-                <label className="form-label">Job Description & Responsibilities</label>
+                <label className="form-label">Job description</label>
                 <textarea
                   className="form-input"
                   style={{ minHeight: '100px' }}
                   required
-                  placeholder="Detail responsibilities, tech stack, and key qualifications..."
+                  placeholder="What will this person do every day? What should they know?"
                   value={newJobDesc}
                   onChange={(e) => setNewJobDesc(e.target.value)}
                 />
@@ -1139,7 +1288,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
                 <button
                   type="button"
-                  onClick={() => { setShowJobModal(false); setEditingJobId(null); }}
+                  onClick={() => { setShowJobModal(false); resetJobForm(); }}
                   className="action-btn action-outline"
                 >
                   Cancel
@@ -1148,7 +1297,7 @@ export const EmployerPage: React.FC<EmployerPageProps> = ({ activeSection, onSel
                   type="submit"
                   className="action-btn action-primary"
                 >
-                  {editingJobId ? 'Save Changes' : 'Publish Role to Pilot Mama'}
+                  {editingJobId ? 'Save changes' : 'Publish job'}
                 </button>
               </div>
             </form>

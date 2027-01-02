@@ -444,7 +444,7 @@ export const ProfilePage: React.FC = () => {
                 <label>Location</label>
                 <LocationInput
                   id="profile-location"
-                  placeholder="e.g. Bangalore, Karnataka, India"
+                  placeholder="e.g. Chennai, Tamil Nadu, India"
                   value={profile.location || ''}
                   onChange={(val) => setProfile({ ...profile, location: val })}
                 />

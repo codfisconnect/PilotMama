@@ -30,7 +30,7 @@ export const LocationInput: React.FC<LocationInputProps> = ({
   name = 'location',
   value,
   onChange,
-  placeholder = 'e.g. Bangalore, Karnataka, India',
+  placeholder = 'e.g. Chennai, Tamil Nadu, India',
   required = false,
   disabled = false,
   className = '',

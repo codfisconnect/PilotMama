@@ -49,7 +49,9 @@
 .landing-company-count { color: #4b5563; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
 .landing-footer { margin-top: 44px; color: #6b7280; font-size: 14px; border-top: 1px solid #e5e7eb; padding-top: 16px; }
 @media (max-width: 560px) {
-  .landing-nav button:not(.landing-login) { display: none; }
+  .landing-nav button:not(.landing-login):not(.landing-employers) { display: none; }
+  .landing-nav .landing-employers { padding: 8px 4px; font-size: 14px; white-space: nowrap; }
+  .landing-brand { font-size: 16px; }
   .landing-search button { padding: 12px 12px; }
 }
 
@@ -139,4 +141,16 @@
   }
   .landing-reveal { opacity: 1; transform: none; }
   .landing-plane { display: none; }
+}
+
+.landing-employers { font-weight: 700; }
+.landing-employer-cta { margin-top: 0.9rem; font-size: 0.95rem; }
+.landing-employer-cta button, .landing-footer-employer button {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font: inherit; font-weight: 700; color: inherit; text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.landing-footer-employer { margin-top: 0.6rem; }
+@media (max-width: 560px) {
+  .landing-nav button { padding: 0.4rem 0.45rem; font-size: 0.88rem; }
 }

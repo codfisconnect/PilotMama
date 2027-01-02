@@ -898,7 +898,7 @@ export class ApiClient {
     });
   }
 
-  async applyInternal(data: { jobId: string; resumeVersionId?: string; customAnswers?: Record<string, any>; notesSummary?: string }): Promise<any> {
+  async applyInternal(data: { jobId: string; resumeVersionId?: string; resumeId?: string; customAnswers?: Record<string, any>; screeningAnswers?: Record<string, any>; notesSummary?: string }): Promise<any> {
     return this.request<any>('/applications/apply-internal', {
       method: 'POST',
       body: JSON.stringify(data)
@@ -1158,6 +1158,28 @@ export class ApiClient {
 
   async getJobApplicants(jobId: string): Promise<{ success: boolean; data: any[] }> {
     return this.request(`/employer/jobs/${jobId}/applications?page=1&pageSize=100`);
+  }
+
+  /**
+   * Download an applicant's resume. Uses the API-provided
+   * resumeDownloadUrl when present; otherwise the conventional
+   * /employer/applications/:id/resume/download path (backend to confirm).
+   */
+  async downloadEmployerApplicantResume(applicationId: string, resumeDownloadUrl?: string): Promise<void> {
+    const headers = new Headers();
+    if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
+    const url = resumeDownloadUrl
+      ? (/^https?:\/\//i.test(resumeDownloadUrl) ? resumeDownloadUrl : `${API_V1_BASE}${resumeDownloadUrl.startsWith('/') ? '' : '/'}${resumeDownloadUrl}`)
+      : `${API_V1_BASE}/employer/applications/${applicationId}/resume/download`;
+    const res = await fetch(url, { headers, credentials: 'include' });
+    if (!res.ok) throw new Error('Could not download this resume. Please try again.');
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = 'resume.pdf';
+    a.click();
+    URL.revokeObjectURL(objectUrl);
   }
 
   async getApplicantDetail(applicationId: string): Promise<{ success: boolean; data: any }> {
