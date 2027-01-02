@@ -5,6 +5,7 @@ import { DiscoveredJobRaw } from '../types.js';
 import { logger } from '../../utils/logger.js';
 import { safeParseJson } from '../../utils/safeJson.js';
 import { DateExtractionService } from '../dateExtraction.service.js';
+import { richestDescriptionFromPayload } from '../../utils/descriptionExtraction.js';
 
 export class LeverAdapter implements IJobSourceStrategy {
   public readonly name = 'LEVER_ADAPTER';
@@ -56,7 +57,8 @@ export class LeverAdapter implements IJobSourceStrategy {
               location: item.categories?.location || undefined,
               department: item.categories?.department || item.categories?.team || undefined,
               employmentType: item.categories?.commitment || 'FULL_TIME',
-              description: item.descriptionPlain || item.description || undefined,
+              // descriptionPlain alone drops lists[] (requirements) + additional.
+              description: richestDescriptionFromPayload(item.text || item.title || '', item) || item.text || item.title || 'Job Opening',
               applicationUrl: item.applyUrl || item.hostedUrl || undefined,
               postedAt: dateResult.sourcePublishedAt || undefined,
               sourcePublishedAt: dateResult.sourcePublishedAt,

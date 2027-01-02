@@ -68,7 +68,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
   // Role Selection for Registration (Candidate vs Employer)
-  const [regRole, setRegRole] = useState<'CANDIDATE' | 'EMPLOYER'>('CANDIDATE');
+  const [regRole, setRegRole] = useState<'CANDIDATE' | 'EMPLOYER'>(() =>
+    new URLSearchParams(window.location.search).get('role') === 'employer' ? 'EMPLOYER' : 'CANDIDATE'
+  );
 
   // Candidate Registration Fields
   const [candidateMobile, setCandidateMobile] = useState('');
@@ -129,7 +131,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         return;
       }
       if (!candidateLocation.trim()) {
-        setLocalError('Please specify your current location (e.g. Bangalore, India).');
+        setLocalError('Please specify your current location (e.g. Chennai, India).');
         return;
       }
       if (!candidateDesignation.trim()) {
@@ -196,6 +198,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         return;
       }
 
+      // Remember company details so employer setup does not ask again.
+      try {
+        window.localStorage.setItem('pm_employer_registration', JSON.stringify({
+          companyName: employerCompanyName.trim(),
+          companyWebsite: employerCompanyWebsite.trim(),
+          industry: employerIndustry,
+          companySize: employerCompanySize
+        }));
+      } catch { /* ignore */ }
       try {
         setIsSubmitting(true);
         const res = await register({
@@ -1187,7 +1198,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     name="location"
                     required
                     inputClassName="auth-input"
-                    placeholder="e.g. Bangalore, Karnataka, India"
+                    placeholder="e.g. Chennai, Tamil Nadu, India"
                     value={candidateLocation}
                     onChange={setCandidateLocation}
                     disabled={isSubmitting}

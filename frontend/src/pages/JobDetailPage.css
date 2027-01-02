@@ -21,3 +21,14 @@
 .jobpage-muted { color: #6b7280; }
 .jobpage-error { color: #b91c1c; }
 .jobpage-gone h1 { font-size: 28px; }
+
+.jobpage-facts { margin: 1rem 0; }
+.jobpage-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; margin: 0; }
+.jobpage-facts dl > div { border: 1px solid var(--border-subtle, #e2e8f0); border-radius: 10px; padding: 0.55rem 0.7rem; }
+.jobpage-facts dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.65; }
+.jobpage-facts dd { margin: 2px 0 0; font-weight: 600; font-size: 0.92rem; overflow-wrap: anywhere; }
+.jobpage-thin p { line-height: 1.55; }
+.jobpage-similar ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.jobpage-similar a { display: block; padding: 0.7rem 0.85rem; border: 1px solid var(--border-subtle, #e2e8f0); border-radius: 10px; text-decoration: none; color: inherit; }
+.jobpage-similar-title { display: block; font-weight: 700; }
+.jobpage-similar-meta { display: block; font-size: 0.85rem; opacity: 0.75; margin-top: 2px; }

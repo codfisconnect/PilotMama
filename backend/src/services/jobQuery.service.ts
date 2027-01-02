@@ -6,6 +6,8 @@ import { PublicGateService, isPublicJob } from './publicGate.service.js';
 import { cleanCompanyName } from '../utils/companyNameDisplay.js';
 import { jobPath, jobCanonicalUrl } from '../utils/jobSlug.js';
 import { prisma } from '../database/prisma.js';
+import { descriptionIsThin, isFresherJob, isInternshipJob } from './jobSearchRanking.js';
+import { isChennaiAreaJob } from '../utils/chennaiArea.js';
 
 export interface JobRequester { userId?: string; role?: string }
 
@@ -57,6 +59,15 @@ export class JobQueryService {
       }
     }
 
+    const thin = descriptionIsThin(job.title, job.description);
+    const externalUrl = externalApplyUrl(job as any);
+    // Similar Chennai-area jobs (same company / title keywords).
+    // Best-effort: a similar-jobs failure must never break the detail.
+    const similarJobs = await JobRepositoryV1.findSimilarChennaiJobs(
+      { id: job.id, title: job.title, companyId: job.companyId },
+      6
+    ).catch(() => []);
+
     // Format safe response structure
     return {
       id: job.id,
@@ -80,7 +91,18 @@ export class JobQueryService {
       city: job.city,
       stateProvince: job.stateProvince,
       remoteType: job.remoteType,
+      workMode: job.remoteType,
       employmentType: job.employmentType,
+      jobType: job.employmentType,
+      isChennaiArea: isChennaiAreaJob(job as any),
+      isFresher: isFresherJob(job as any),
+      isInternship: isInternshipJob(job as any),
+      // Honest thin-description flag (audit: most ingested detail
+      // pages were title-only). UI should point to the company page
+      // for full details instead of showing an empty page as complete.
+      descriptionIsThin: thin,
+      fullDetailsOnCompanyPage: thin && !!externalUrl,
+      similarJobs,
       salaryMin: job.salaryMin ? Number(job.salaryMin) : null,
       salaryMax: job.salaryMax ? Number(job.salaryMax) : null,
       salaryCurrency: job.salaryCurrency,

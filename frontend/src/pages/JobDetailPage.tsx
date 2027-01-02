@@ -20,6 +20,7 @@ export const JobDetailPage: React.FC<Props> = ({ jobId, isAuthenticated, onNavig
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [similarJobs, setSimilarJobs] = useState<any[]>([]);
 
   useEffect(() => {
     let mounted = true;
@@ -47,6 +48,27 @@ export const JobDetailPage: React.FC<Props> = ({ jobId, isAuthenticated, onNavig
     };
   }, [jobId]);
 
+  // Similar Chennai jobs: use API-provided list when present, else search
+  // the same title in Chennai.
+  useEffect(() => {
+    if (!job?.id) return;
+    if (Array.isArray(job.similarJobs) && job.similarJobs.length > 0) {
+      setSimilarJobs(job.similarJobs.filter((j: any) => j.id !== job.id).slice(0, 5));
+      return;
+    }
+    if (typeof (apiClient as any).getCanonicalJobs !== 'function') return;
+    let mounted = true;
+    (apiClient as any)
+      .getCanonicalJobs({ q: job.title, location: 'Chennai', page: 1, pageSize: 6 })
+      .then((res: any) => {
+        if (!mounted) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setSimilarJobs(list.filter((j: any) => j.id !== job.id).slice(0, 5));
+      })
+      .catch(() => { /* similar jobs are best-effort */ });
+    return () => { mounted = false; };
+  }, [job]);
+
   const apply = () => {
     if (!isAuthenticated) {
       onNavigate('auth');
@@ -68,6 +90,29 @@ export const JobDetailPage: React.FC<Props> = ({ jobId, isAuthenticated, onNavig
       setSaveError('Could not save this job. Please try again.');
     }
   };
+
+  const pretty = (v?: string | null) =>
+    v ? v.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()) : '';
+  const postedRaw = job?.sourcePublishedAt || job?.postedAt || job?.createdAt;
+  const postedDate = postedRaw
+    ? new Date(postedRaw).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '';
+  const workMode = job?.remoteType && job.remoteType !== 'UNKNOWN' ? pretty(job.remoteType) : '';
+  const jobType = job?.employmentType && job.employmentType !== 'OTHER' ? pretty(job.employmentType) : '';
+  const salaryText = job && (job.salaryMin != null || job.salaryMax != null)
+    ? `₹${Number(job.salaryMin ?? job.salaryMax).toLocaleString('en-IN')}${job.salaryMin != null && job.salaryMax != null ? ` – ₹${Number(job.salaryMax).toLocaleString('en-IN')}` : ''} per year`
+    : '';
+  const experienceText = job && (job.experienceMin != null || job.experienceMax != null)
+    ? `${job.experienceMin ?? 0}${job.experienceMax != null ? `–${job.experienceMax}` : '+'} years experience`
+    : '';
+  const description = typeof job?.description === 'string' ? job.description.trim() : '';
+  const thinDescription = !description
+    || description.length < 120
+    || description.toLowerCase() === String(job?.title || '').trim().toLowerCase();
+  const companyPageUrl = job?.externalApplyUrl || job?.jobDetailUrl || job?.sourceUrl || job?.applicationUrl || '';
+  const skillNames: string[] = Array.isArray(job?.skills)
+    ? job.skills.map((sk: any) => (typeof sk === 'string' ? sk : sk?.name)).filter(Boolean)
+    : [];
 
   const shareUrl = job ? `https://pilotmama.in${jobPath(job)}` : 'https://pilotmama.in/jobs';
   const shareText = job
@@ -136,10 +181,41 @@ export const JobDetailPage: React.FC<Props> = ({ jobId, isAuthenticated, onNavig
               </a>
             </div>
             {saveError && <p className="jobpage-error">{saveError}</p>}
-            <section className="jobpage-desc">
-              <h2>Job description</h2>
-              <div className="jobpage-pre">{job.description}</div>
+            <section className="jobpage-facts" aria-label="Job details">
+              <dl>
+                {job.company?.name && (<div><dt>Company</dt><dd>{job.company.name}</dd></div>)}
+                {(job.location || job.city) && (<div><dt>Location</dt><dd>{job.location || job.city}</dd></div>)}
+                {jobType && (<div><dt>Job type</dt><dd>{jobType}</dd></div>)}
+                {workMode && (<div><dt>Work mode</dt><dd>{workMode}</dd></div>)}
+                {postedDate && (<div><dt>Posted on</dt><dd>{postedDate}</dd></div>)}
+                {experienceText && (<div><dt>Experience</dt><dd>{experienceText}</dd></div>)}
+                {salaryText && (<div><dt>Salary</dt><dd>{salaryText}</dd></div>)}
+              </dl>
             </section>
+            {thinDescription ? (
+              <section className="jobpage-desc jobpage-thin">
+                <h2>Full details on company page</h2>
+                <p>
+                  {job.company?.name || 'The company'} has not shared the full description
+                  here yet. Please check the company page for complete details before applying.
+                </p>
+                {companyPageUrl && (
+                  <a
+                    className="jobpage-secondary"
+                    href={companyPageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    See full details on company page
+                  </a>
+                )}
+              </section>
+            ) : (
+              <section className="jobpage-desc">
+                <h2>Job description</h2>
+                <div className="jobpage-pre">{description}</div>
+              </section>
+            )}
             {Array.isArray(job.requirements) && job.requirements.length > 0 && (
               <section>
                 <h2>Requirements</h2>
@@ -150,10 +226,35 @@ export const JobDetailPage: React.FC<Props> = ({ jobId, isAuthenticated, onNavig
                 </ul>
               </section>
             )}
-            {Array.isArray(job.skills) && job.skills.length > 0 && (
+            {skillNames.length > 0 && (
               <section>
                 <h2>Skills</h2>
-                <p>{job.skills.map((s: any) => s.name).filter(Boolean).join(' · ')}</p>
+                <p>{skillNames.join(' · ')}</p>
+              </section>
+            )}
+            {similarJobs.length > 0 && (
+              <section className="jobpage-similar">
+                <h2>Similar jobs in Chennai</h2>
+                <ul>
+                  {similarJobs.map((sim: any) => (
+                    <li key={sim.id}>
+                      <a
+                        href={jobPath(sim)}
+                        onClick={e => {
+                          e.preventDefault();
+                          window.history.pushState({}, '', jobPath(sim));
+                          onNavigate('job-detail', sim.id);
+                        }}
+                      >
+                        <span className="jobpage-similar-title">{sim.title}</span>
+                        <span className="jobpage-similar-meta">
+                          {sim.company?.name || ''}
+                          {(sim.location || sim.city) ? ` · ${sim.location || sim.city}` : ''}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
           </article>

@@ -56,7 +56,9 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   const [searchQuery, setSearchQuery] = useState(
     () => new URLSearchParams(window.location.search).get('q') || ''
   );
-  const [countryFilter, setCountryFilter] = useState('');
+  const [fresherOnly, setFresherOnly] = useState(false);
+  const [experienceMaxFilter, setExperienceMaxFilter] = useState('');
+  const [salaryMinFilter, setSalaryMinFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState(
     () => new URLSearchParams(window.location.search).get('location') || ''
   );
@@ -158,7 +160,8 @@ export const JobsPage: React.FC<JobsPageProps> = ({
     const textQueries = searchChips.filter(c => c.category === 'TEXT').map(c => c.value);
     const combinedQ = textQueries.length > 0 ? textQueries.join(' ') : (searchQuery.trim() || undefined);
 
-    const hasSearchQuery = searchChips.length > 0 || Boolean(searchQuery.trim());
+    const hasSearchQuery = searchChips.length > 0 || Boolean(searchQuery.trim())
+      || fresherOnly || Boolean(experienceMaxFilter) || Boolean(salaryMinFilter);
 
     try {
       // 1. Unrestricted Search mode OR All Jobs tab: fetch from universal canonical jobs catalogue
@@ -171,8 +174,10 @@ export const JobsPage: React.FC<JobsPageProps> = ({
           technologies: structuredTechs.length > 0 ? structuredTechs : undefined,
           q: combinedQ,
           query: combinedQ,
-          country: countryFilter.trim() || undefined,
           location: locationFilter.trim() || undefined,
+          fresher: fresherOnly ? true : undefined,
+          experienceMax: experienceMaxFilter || undefined,
+          salaryMin: salaryMinFilter || undefined,
           remoteType: remoteFilter || undefined,
           employmentType: employmentFilter || undefined,
           sourceType: sourceFilter || undefined,
@@ -194,8 +199,10 @@ export const JobsPage: React.FC<JobsPageProps> = ({
         const res = await apiClient.getRecommendedJobs({
           page: targetPage,
           pageSize: 12,
-          country: countryFilter.trim() || undefined,
           location: locationFilter.trim() || undefined,
+          fresher: fresherOnly ? true : undefined,
+          experienceMax: experienceMaxFilter || undefined,
+          salaryMin: salaryMinFilter || undefined,
           remoteType: remoteFilter || undefined,
           employmentType: employmentFilter || undefined
         });
@@ -227,12 +234,12 @@ export const JobsPage: React.FC<JobsPageProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchChips, searchQuery, countryFilter, locationFilter, remoteFilter, employmentFilter, sourceFilter, companyFilter, postedDateFilter, sortFilter]);
+  }, [activeTab, searchChips, searchQuery, fresherOnly, experienceMaxFilter, salaryMinFilter, locationFilter, remoteFilter, employmentFilter, sourceFilter, companyFilter, postedDateFilter, sortFilter]);
 
   // Initial and reactive fetch upon filter modifications or activeCandidate update
   useEffect(() => {
     loadJobs(1);
-  }, [activeTab, activeCandidate, searchChips, countryFilter, remoteFilter, employmentFilter, sourceFilter, companyFilter, postedDateFilter, sortFilter]);
+  }, [activeTab, activeCandidate, searchChips, fresherOnly, experienceMaxFilter, salaryMinFilter, locationFilter, remoteFilter, employmentFilter, sourceFilter, companyFilter, postedDateFilter, sortFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,7 +256,9 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   const handleResetFilters = () => {
     setSearchChips([]);
     setSearchQuery('');
-    setCountryFilter('');
+    setFresherOnly(false);
+    setExperienceMaxFilter('');
+    setSalaryMinFilter('');
     setLocationFilter('');
     setRemoteFilter('');
     setEmploymentFilter('');
@@ -261,7 +270,9 @@ export const JobsPage: React.FC<JobsPageProps> = ({
   };
 
   const activeFilterCount = [
-    countryFilter,
+    fresherOnly ? 'fresher' : '',
+    experienceMaxFilter,
+    salaryMinFilter,
     remoteFilter,
     employmentFilter,
     sourceFilter,
@@ -342,7 +353,10 @@ export const JobsPage: React.FC<JobsPageProps> = ({
     <div className="jobs-page">
       {/* Compact header: title + demoted Add action */}
       <div className="jobs-header-row">
-        <h2 className="jobs-page-title">Jobs</h2>
+        <div>
+          <h2 className="jobs-page-title">Jobs in Chennai</h2>
+          <p className="jobs-chennai-first-note">Chennai jobs first · latest first</p>
+        </div>
         <button
           type="button"
           className="jobs-add-target-btn"
@@ -365,25 +379,22 @@ export const JobsPage: React.FC<JobsPageProps> = ({
         />
 
         <div className="filter-controls-row desktop-only-filters">
-          {/* Country */}
+          {/* Area (India / Chennai areas only) */}
           <select
             className="filter-select"
-            value={countryFilter}
-            onChange={e => setCountryFilter(e.target.value)}
-            aria-label="Country Filter"
+            value={locationFilter}
+            onChange={e => setLocationFilter(e.target.value)}
+            aria-label="Area"
           >
-            <option value="">All Countries</option>
-            <option value="India">India</option>
-            <option value="United States">United States</option>
-            <option value="United Kingdom">United Kingdom</option>
-            <option value="Germany">Germany</option>
-            <option value="France">France</option>
-            <option value="Australia">Australia</option>
-            <option value="Canada">Canada</option>
-            <option value="Colombia">Colombia</option>
-            <option value="Romania">Romania</option>
-            <option value="Costa Rica">Costa Rica</option>
-            <option value="Mexico">Mexico</option>
+            <option value="">Chennai first (all India)</option>
+            <option value="Chennai">Chennai</option>
+            <option value="Sholinganallur">Sholinganallur</option>
+            <option value="Sriperumbudur">Sriperumbudur</option>
+            <option value="Guindy">Guindy</option>
+            <option value="Tambaram">Tambaram</option>
+            <option value="Ambattur">Ambattur</option>
+            <option value="Perungudi">Perungudi</option>
+            <option value="Porur">Porur</option>
           </select>
 
           {/* Work Mode */}
@@ -455,6 +466,40 @@ export const JobsPage: React.FC<JobsPageProps> = ({
             <option value="salary">Highest Salary</option>
           </select>
 
+          <button
+            type="button"
+            className={`filter-toggle-btn ${fresherOnly ? 'active' : ''}`}
+            aria-pressed={fresherOnly}
+            onClick={() => setFresherOnly(v => !v)}
+          >
+            Fresher jobs
+          </button>
+          <select
+            className="filter-select"
+            value={experienceMaxFilter}
+            onChange={e => setExperienceMaxFilter(e.target.value)}
+            aria-label="Experience"
+          >
+            <option value="">Any experience</option>
+            <option value="1">Up to 1 year</option>
+            <option value="2">Up to 2 years</option>
+            <option value="3">Up to 3 years</option>
+            <option value="5">Up to 5 years</option>
+            <option value="10">Up to 10 years</option>
+          </select>
+          <select
+            className="filter-select"
+            value={salaryMinFilter}
+            onChange={e => setSalaryMinFilter(e.target.value)}
+            aria-label="Minimum salary"
+          >
+            <option value="">Any salary</option>
+            <option value="300000">₹3 lakh +</option>
+            <option value="500000">₹5 lakh +</option>
+            <option value="1000000">₹10 lakh +</option>
+            <option value="1500000">₹15 lakh +</option>
+          </select>
+
           <Button variant="secondary" size="sm" onClick={() => loadJobs(1)}>
             Search
           </Button>
@@ -503,9 +548,19 @@ export const JobsPage: React.FC<JobsPageProps> = ({
       {activeFilterCount > 0 && (
         <div className="active-filter-chips-row">
           <span className="chips-label">Filters:</span>
-          {countryFilter && (
-            <button className="filter-chip" onClick={() => setCountryFilter('')}>
-              {countryFilter} <X size={12} />
+          {fresherOnly && (
+            <button className="filter-chip" onClick={() => setFresherOnly(false)}>
+              Fresher jobs <X size={12} />
+            </button>
+          )}
+          {experienceMaxFilter && (
+            <button className="filter-chip" onClick={() => setExperienceMaxFilter('')}>
+              Up to {experienceMaxFilter} yrs experience <X size={12} />
+            </button>
+          )}
+          {salaryMinFilter && (
+            <button className="filter-chip" onClick={() => setSalaryMinFilter('')}>
+              ₹{Number(salaryMinFilter) / 100000} lakh + <X size={12} />
             </button>
           )}
           {remoteFilter && (
@@ -783,25 +838,23 @@ export const JobsPage: React.FC<JobsPageProps> = ({
                 </select>
               </div>
 
-              {/* Country */}
+              {/* Area */}
               <div className="drawer-filter-group">
-                <label><Globe size={14} /> Country</label>
+                <label><MapPin size={14} /> Area</label>
                 <select
-                  value={countryFilter}
-                  onChange={e => setCountryFilter(e.target.value)}
+                  value={locationFilter}
+                  onChange={e => setLocationFilter(e.target.value)}
+                  aria-label="Area"
                 >
-                  <option value="">All Countries</option>
-                  <option value="India">India</option>
-                  <option value="United States">United States</option>
-                  <option value="United Kingdom">United Kingdom</option>
-                  <option value="Germany">Germany</option>
-                  <option value="France">France</option>
-                  <option value="Australia">Australia</option>
-                  <option value="Canada">Canada</option>
-                  <option value="Colombia">Colombia</option>
-                  <option value="Romania">Romania</option>
-                  <option value="Costa Rica">Costa Rica</option>
-                  <option value="Mexico">Mexico</option>
+                  <option value="">Chennai first (all India)</option>
+                  <option value="Chennai">Chennai</option>
+                  <option value="Sholinganallur">Sholinganallur</option>
+                  <option value="Sriperumbudur">Sriperumbudur</option>
+                  <option value="Guindy">Guindy</option>
+                  <option value="Tambaram">Tambaram</option>
+                  <option value="Ambattur">Ambattur</option>
+                  <option value="Perungudi">Perungudi</option>
+                  <option value="Porur">Porur</option>
                 </select>
               </div>
 
@@ -845,6 +898,49 @@ export const JobsPage: React.FC<JobsPageProps> = ({
                   {availableCompanies.map(c => (
                     <option key={c.id} value={c.name}>{c.name}</option>
                   ))}
+                </select>
+              </div>
+
+              <div className="drawer-filter-group">
+                <label><Sparkles size={14} /> Fresher</label>
+                <button
+                  type="button"
+                  className={`filter-toggle-btn ${fresherOnly ? 'active' : ''}`}
+                  aria-pressed={fresherOnly}
+                  onClick={() => setFresherOnly(v => !v)}
+                >
+                  Fresher jobs {fresherOnly ? '(on)' : '(off)'}
+                </button>
+              </div>
+
+              <div className="drawer-filter-group">
+                <label><Briefcase size={14} /> Experience</label>
+                <select
+                  value={experienceMaxFilter}
+                  onChange={e => setExperienceMaxFilter(e.target.value)}
+                  aria-label="Experience"
+                >
+                  <option value="">Any experience</option>
+                  <option value="1">Up to 1 year</option>
+                  <option value="2">Up to 2 years</option>
+                  <option value="3">Up to 3 years</option>
+                  <option value="5">Up to 5 years</option>
+                  <option value="10">Up to 10 years</option>
+                </select>
+              </div>
+
+              <div className="drawer-filter-group">
+                <label><Briefcase size={14} /> Minimum salary</label>
+                <select
+                  value={salaryMinFilter}
+                  onChange={e => setSalaryMinFilter(e.target.value)}
+                  aria-label="Minimum salary"
+                >
+                  <option value="">Any salary</option>
+                  <option value="300000">₹3 lakh +</option>
+                  <option value="500000">₹5 lakh +</option>
+                  <option value="1000000">₹10 lakh +</option>
+                  <option value="1500000">₹15 lakh +</option>
                 </select>
               </div>
 

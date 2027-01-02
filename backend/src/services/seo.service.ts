@@ -1,7 +1,8 @@
 import { prisma } from '../database/prisma.js';
 import { PublicGateService, isPublicJob } from './publicGate.service.js';
 import { JobRepositoryV1, isCandidateVisibleJob, jobListSelect } from '../repositories/job.repository.js';
-import { cleanCompanyName } from '../utils/companyNameDisplay.js';
+import { cleanCompanyName, isJunkCompanyName } from '../utils/companyNameDisplay.js';
+import { dedupeJobs, descriptionIsThin } from './jobSearchRanking.js';
 import { jobPath, jobCanonicalUrl, SITE_ORIGIN } from '../utils/jobSlug.js';
 import { chennaiAreaLabel, isChennaiAreaJob } from '../utils/chennaiArea.js';
 import { jobOrderByForSort } from './jobOrdering.js';
@@ -207,15 +208,19 @@ export class SeoService {
       prisma.job.findMany({
         where: { id: { in: [...gate.chennaiJobIds] } },
         orderBy: jobOrderByForSort('latest') as any,
-        take: 12,
-        select: jobListSelect as any
+        // Over-fetch so exact duplicates can be collapsed to 12.
+        take: 36,
+        select: { ...(jobListSelect as any), description: true }
       }),
       prisma.company.findMany({
         where: {
           id: {
             in: [...gate.chennaiCountByCompany.entries()]
               .sort((a, b) => b[1] - a[1])
-              .slice(0, 12)
+              // Over-fetch: junk/title-like company names are excluded
+              // below (audit: "Component Specialist - Converter
+              // Control Job Details" was a top company).
+              .slice(0, 36)
               .map(([id]) => id)
           }
         },
@@ -223,6 +228,7 @@ export class SeoService {
       })
     ]);
     const topCompanies = topCompanyRows
+      .filter(c => !isJunkCompanyName(c.name))
       .map(c => ({
         id: c.id,
         name: cleanCompanyName(c.name),
@@ -231,7 +237,8 @@ export class SeoService {
         chennaiJobCount: gate.chennaiCountByCompany.get(c.id) || 0,
         activeJobCount: gate.publicCountByCompany.get(c.id) || 0
       }))
-      .sort((a, b) => b.chennaiJobCount - a.chennaiJobCount);
+      .sort((a, b) => b.chennaiJobCount - a.chennaiJobCount)
+      .slice(0, 12);
     // Area links only where real volume exists (>=10 jobs); dedicated
     // category/area landing pages are deferred until counts justify
     // them (no thin doorway pages).
@@ -245,11 +252,17 @@ export class SeoService {
       chennaiJobCount: gate.chennaiJobIds.size,
       totalPublicJobs: gate.publicJobIds.size,
       companyCount: gate.gatedCompanyIds.size,
-      latestChennaiJobs: (latestChennaiJobs as any[]).map(j => ({
-        ...j,
-        company: j.company ? { ...j.company, name: cleanCompanyName(j.company.name) } : j.company,
-        url: jobPath(j)
-      })),
+      latestChennaiJobs: dedupeJobs(
+        (latestChennaiJobs as any[]).map(j => ({
+          ...j,
+          companyName: j.company?.name,
+          company: j.company ? { ...j.company, name: cleanCompanyName(j.company.name) } : j.company,
+          descriptionIsThin: descriptionIsThin(j.title, j.description),
+          url: jobPath(j)
+        }))
+      )
+        .slice(0, 12)
+        .map(({ description, companyName, ...j }: any) => j),
       topCompanies,
       areas
     };

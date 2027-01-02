@@ -68,10 +68,31 @@ describe('JobsPage render + applicationType routing', () => {
   it('renders jobs returned by the API', async () => {
     render(<JobsPage />);
     expect(await screen.findByText('Ingested Engineer')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jobs in Chennai' })).toBeInTheDocument();
+    expect(screen.getByText(/Chennai jobs first/)).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'United States' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Personalized Job Discovery|Curated opportunities/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add a job/ })).toBeInTheDocument();
     expect(screen.getByText('Employer Designer')).toBeInTheDocument();
+  });
+
+  it('fresher toggle + experience/salary filters are wired to API params', async () => {
+    mocks.getCanonicalJobs.mockResolvedValue({
+      data: [], pagination: { page: 1, totalPages: 1, total: 0 }
+    });
+    render(<JobsPage />);
+    await screen.findByText('Ingested Engineer');
+    fireEvent.click(screen.getByRole('button', { name: 'Fresher jobs' }));
+    await vi.waitFor(() => expect(mocks.getCanonicalJobs).toHaveBeenCalled());
+    let params = mocks.getCanonicalJobs.mock.calls.at(-1)[0];
+    expect(params.fresher).toBe(true);
+    fireEvent.change(screen.getByLabelText('Experience'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Minimum salary'), { target: { value: '500000' } });
+    await vi.waitFor(() => {
+      params = mocks.getCanonicalJobs.mock.calls.at(-1)[0];
+      expect(params.experienceMax).toBe('2');
+      expect(params.salaryMin).toBe('500000');
+    });
   });
 
   it('routes EXTERNAL jobs to the external apply modal', async () => {

@@ -39,7 +39,9 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
   const { activeCandidate, showToast } = useApp();
 
   const [step, setStep] = useState<'form' | 'success'>('form');
-  const [resumes, setResumes] = useState<any[]>([]);
+  const [resumes, setResumes] = useState<any[]>([]); // resume versions, latest first
+  const [baseResumes, setBaseResumes] = useState<any[]>([]); // uploaded resumes
+  const [resumesLoading, setResumesLoading] = useState<boolean>(true);
   const [selectedResumeId, setSelectedResumeId] = useState<string>('');
   const [screeningAnswers, setScreeningAnswers] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -51,7 +53,7 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [location, setLocation] = useState('');
-  const [experience, setExperience] = useState('3');
+  const [experience, setExperience] = useState('');
   const [designation, setDesignation] = useState('');
 
 
@@ -69,24 +71,42 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
       setExperience(String(activeCandidate?.yearsOfExperience || ''));
       setDesignation(activeCandidate?.targetRoles?.[0] || (user?.candidateProfile as any)?.headline || '');
 
-      // Fetch real resume versions via v1 API (a resume is required to apply)
+      // Fetch uploaded resumes + versions. Latest version is auto-selected.
+      // A candidate with an uploaded resume but no version can still apply
+      // with "Use my resume" (backend creates the version on apply).
+      setResumesLoading(true);
       (async () => {
         try {
           const resumesRes: any = await apiClient.listResumes();
-          const resumes = Array.isArray(resumesRes) ? resumesRes : (resumesRes?.data || []);
+          const uploaded = Array.isArray(resumesRes) ? resumesRes : (resumesRes?.data || []);
+          const byNewest = (a: any, b: any) =>
+            new Date(b.updatedAt || b.createdAt || 0).getTime() -
+            new Date(a.updatedAt || a.createdAt || 0).getTime();
+          const sortedUploaded = [...uploaded].sort(byNewest);
+          setBaseResumes(sortedUploaded);
           const versions: any[] = [];
-          for (const resume of resumes.slice(0, 5)) {
+          for (const resume of sortedUploaded.slice(0, 5)) {
             try {
               const vRes: any = await apiClient.listResumeVersions(resume.id);
               const vs = Array.isArray(vRes) ? vRes : (vRes?.data || []);
-              versions.push(...vs);
+              versions.push(...vs.map((v: any) => ({ ...v, resumeId: v.resumeId || resume.id })));
             } catch { /* skip resume without versions */ }
           }
+          versions.sort(byNewest);
           setResumes(versions);
-          setSelectedResumeId(versions[0]?.id || '');
+          if (versions[0]?.id) {
+            setSelectedResumeId(versions[0].id);
+          } else if (sortedUploaded[0]?.id) {
+            setSelectedResumeId(`resume:${sortedUploaded[0].id}`);
+          } else {
+            setSelectedResumeId('');
+          }
         } catch {
           setResumes([]);
+          setBaseResumes([]);
           setSelectedResumeId('');
+        } finally {
+          setResumesLoading(false);
         }
       })();
     }
@@ -112,16 +132,21 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
     }
 
     if (!selectedResumeId) {
-      setError('A resume is required to apply. Please add a resume to your profile first, then apply again.');
+      setError('Please upload your resume first, then apply again.');
       return;
     }
 
     try {
       setIsSubmitting(true);
+      const useUploadedResume = selectedResumeId.startsWith('resume:');
       const app = await apiClient.applyInternal({
         jobId: job.id,
-        resumeVersionId: selectedResumeId,
-        customAnswers: screeningAnswers
+        resumeVersionId: useUploadedResume ? undefined : selectedResumeId,
+        resumeId: useUploadedResume
+          ? selectedResumeId.slice('resume:'.length)
+          : resumes.find(r => r.id === selectedResumeId)?.resumeId,
+        customAnswers: screeningAnswers,
+        screeningAnswers
       });
 
       setSubmittedRecord(app);
@@ -169,9 +194,34 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
                 <FileText size={18} className="apply-sec-icon" />
                 <h4 className="apply-sec-title">1. Select Resume</h4>
               </div>
-              <p className="apply-sec-desc">Choose which resume version to submit to the employer:</p>
-              {resumes.length === 0 && (
-                <p className="apply-sec-desc">No resume version found — a resume is required to apply. Please add a resume to your profile first, then apply again.</p>
+              <p className="apply-sec-desc">Choose which resume to send to the employer:</p>
+              {resumesLoading && (
+                <p className="apply-sec-desc">Loading your resume…</p>
+              )}
+              {!resumesLoading && resumes.length === 0 && baseResumes.length > 0 && (
+                <div className="resume-options-list">
+                  <label className={`resume-option-card ${selectedResumeId === `resume:${baseResumes[0].id}` ? 'selected' : ''}`}>
+                    <input
+                      type="radio"
+                      name="resumeSelection"
+                      value={`resume:${baseResumes[0].id}`}
+                      checked={selectedResumeId === `resume:${baseResumes[0].id}`}
+                      onChange={() => setSelectedResumeId(`resume:${baseResumes[0].id}`)}
+                    />
+                    <div className="resume-option-info">
+                      <span className="resume-option-name">
+                        Use my resume{baseResumes[0].title || baseResumes[0].fileName ? ` — ${baseResumes[0].title || baseResumes[0].fileName}` : ''}
+                      </span>
+                      <span className="resume-option-meta">Your uploaded resume will be sent with this application.</span>
+                    </div>
+                  </label>
+                </div>
+              )}
+              {!resumesLoading && resumes.length === 0 && baseResumes.length === 0 && (
+                <p className="apply-sec-desc">
+                  You have not uploaded a resume yet.{' '}
+                  <a href="/resumes">Upload your resume</a>, then apply again.
+                </p>
               )}
               <div className="resume-options-list">
                 {resumes.map(r => (
@@ -245,7 +295,7 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
                   <label>Current Location</label>
                   <LocationInput
                     required
-                    placeholder="e.g. Bangalore, Karnataka, India"
+                    placeholder="e.g. Chennai, Tamil Nadu, India"
                     value={location}
                     onChange={setLocation}
                   />
@@ -257,7 +307,7 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
                     <Briefcase size={16} />
                     <input
                       type="text"
-                      required
+                      placeholder="e.g. Fresher"
                       value={designation}
                       onChange={e => setDesignation(e.target.value)}
                     />
@@ -272,7 +322,7 @@ export const InternalApplyModal: React.FC<InternalApplyModalProps> = ({
                       type="number"
                       min="0"
                       max="40"
-                      required
+                      placeholder="0"
                       value={experience}
                       onChange={e => setExperience(e.target.value)}
                     />

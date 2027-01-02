@@ -111,6 +111,9 @@ export const App: React.FC = () => {
     // /jobs/<uuid>-<slug>) instead of overwriting them with the bare path.
     const alreadyThere =
       window.location.pathname === targetPath ||
+      // Preserve caller-pushed auth URLs (/register?role=employer).
+      (tab === 'auth' && ['/login', '/register'].includes(window.location.pathname)) ||
+      (tab === 'jobs' && window.location.pathname === '/jobs') ||
       (tab === 'job-detail' && !!id && window.location.pathname.startsWith(`/jobs/${id}`));
     if (targetPath && !alreadyThere) {
       window.history.pushState({}, '', targetPath);

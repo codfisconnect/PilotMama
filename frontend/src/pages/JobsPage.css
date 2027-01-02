@@ -1217,3 +1217,11 @@
   .jobs-actions-group { width: auto; }
   .jobs-grid-display { gap: 10px; }
 }
+
+.jobs-chennai-first-note { margin: 2px 0 0; font-size: 0.8rem; color: var(--text-muted, #64748b); }
+.filter-toggle-btn {
+  padding: 0.45rem 0.8rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border-primary, #cbd5e1); background: transparent;
+  color: inherit; font: inherit; font-size: 0.85rem; font-weight: 600; white-space: nowrap;
+}
+.filter-toggle-btn.active { background: var(--accent-primary, #1d4ed8); color: #fff; border-color: transparent; }
