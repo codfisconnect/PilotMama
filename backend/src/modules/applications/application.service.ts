@@ -17,6 +17,8 @@ import { ApplicationStatus, ApplicationType, Prisma } from '@prisma/client';
 import { deriveApplicationType, externalApplyUrl } from '../../utils/applicationType.js';
 import { isCandidateVisibleJob } from '../../repositories/job.repository.js';
 import { NotificationService } from '../../services/notification.service.js';
+import { ResumeService } from '../../services/resume.service.js';
+import { ResumeRepository } from '../../repositories/resume.repository.js';
 import { AppError } from '../../utils/errors.js';
 import type {
   CreateApplicationDTO,
@@ -29,6 +31,37 @@ import type {
   ApplicationFilterQuery,
   ApplicationStatsResponse
 } from './application.types.js';
+
+export interface ResumeForApply {
+  id: string;
+  isMaster?: boolean | null;
+  status?: string | null;
+  uploadedAt?: Date | string | null;
+  versions?: Array<{ id: string; versionNumber?: number | null }> | null;
+}
+
+/**
+ * Audit fix A (pure, unit-tested): choose which resume an internal
+ * application attaches when the candidate did not pick a version.
+ * Prefers the master (preferred) resume, else the most recently uploaded
+ * active one; returns its latest version id when one exists.
+ */
+export function pickResumeForInternalApply(
+  resumes: ResumeForApply[] | null | undefined
+): { resumeId: string; latestVersionId: string | null } | null {
+  const active = (resumes || []).filter(r => r && r.id && r.status !== 'ARCHIVED');
+  if (active.length === 0) return null;
+  const byUploadedDesc = [...active].sort((a, b) => {
+    const at = a.uploadedAt ? new Date(a.uploadedAt).getTime() : 0;
+    const bt = b.uploadedAt ? new Date(b.uploadedAt).getTime() : 0;
+    return bt - at;
+  });
+  const resume = byUploadedDesc.find(r => r.isMaster) || byUploadedDesc[0];
+  const versions = [...(resume.versions || [])].sort(
+    (a, b) => (b.versionNumber || 0) - (a.versionNumber || 0)
+  );
+  return { resumeId: resume.id, latestVersionId: versions[0]?.id || null };
+}
 
 export class ApplicationService {
   private static async getCandidateProfileId(userId: string): Promise<string> {
@@ -75,6 +108,36 @@ export class ApplicationService {
     return version;
   }
 
+  /**
+   * Audit fix A: resolve the resume version for an internal application.
+   * Explicit choice wins (ownership-checked); then a version already on
+   * the existing application record; then the master resume's latest
+   * version, auto-creating a version snapshot when the candidate has a
+   * resume but never made a version (the old apply loop). Returns null
+   * only when the candidate truly has no resume — callers keep the
+   * mandatory-resume error for that case.
+   */
+  private static async resolveResumeVersionId(
+    userId: string,
+    candidateProfileId: string,
+    providedVersionId?: string | null,
+    existingVersionId?: string | null
+  ): Promise<string | null> {
+    if (providedVersionId && String(providedVersionId).trim()) {
+      await this.verifyResumeVersionOwnership(providedVersionId, candidateProfileId);
+      return providedVersionId;
+    }
+    if (existingVersionId) return existingVersionId;
+
+    const resumes = await ResumeRepository.findByCandidateId(candidateProfileId);
+    const picked = pickResumeForInternalApply(resumes as ResumeForApply[]);
+    if (!picked) return null;
+    if (picked.latestVersionId) return picked.latestVersionId;
+
+    const created = await ResumeService.createVersion(userId, picked.resumeId);
+    return created.id;
+  }
+
   public static async listApplications(userId: string, query: ApplicationFilterQuery) {
     const candidateProfileId = await this.getCandidateProfileId(userId);
     return ApplicationRepository.list(candidateProfileId, query);
@@ -109,22 +172,29 @@ export class ApplicationService {
       throw new ConflictError('An application already exists for this job and candidate');
     }
 
-    // 3. Mandatory Resume Enforcement for Internal Direct Apply + ResumeVersion Ownership Verification
+    // 3. Mandatory Resume Enforcement for Internal Direct Apply.
+    // Audit fix A: when no version was picked, auto-select the master
+    // resume's latest version (auto-creating one if needed) instead of
+    // blocking a candidate who already uploaded a resume. The mandatory
+    // error remains only when the candidate has no resume at all.
     const isInternalJob = Boolean(job.organizationId);
     const targetStatus = dto.status || 'SAVED';
+    let resumeVersionId = dto.resumeVersionId;
     if (isInternalJob && targetStatus === 'APPLIED') {
-      if (!dto.resumeVersionId || !String(dto.resumeVersionId).trim()) {
+      const resolved = await this.resolveResumeVersionId(userId, candidateProfileId, dto.resumeVersionId);
+      if (!resolved) {
         throw new BadRequestError('A valid resume is required to submit an internal application.');
       }
-    }
-
-    if (dto.resumeVersionId) {
+      resumeVersionId = resolved;
+    } else if (dto.resumeVersionId) {
       await this.verifyResumeVersionOwnership(dto.resumeVersionId, candidateProfileId);
     }
 
     // 4. Default externalUrl to job's applicationUrl if not provided
     const payload: CreateApplicationDTO = {
       ...dto,
+      resumeVersionId,
+      customAnswers: dto.customAnswers ?? dto.screeningAnswers,
       applicationType: deriveApplicationType(job as any),
       externalUrl: dto.externalUrl || job.applicationUrl || undefined
     };
@@ -451,17 +521,23 @@ export class ApplicationService {
         availabilityStatus: 'CLOSED'
       });
     }
-    if (dto.resumeVersionId) {
-      await this.verifyResumeVersionOwnership(dto.resumeVersionId, candidateProfileId);
-    }
-
     const existing = await ApplicationRepository.findByCandidateAndJob(candidateProfileId, dto.jobId);
-    // Mandatory resume for internal applications (main live behavior): a new
-    // application must attach a resume version; an upgraded saved/viewed
-    // record may reuse the resume already attached to it.
-    if (!dto.resumeVersionId && !existing?.resumeVersionId) {
+    // Mandatory resume for internal applications (main live behavior), with
+    // audit fix A auto-resolution: explicit version > version already on a
+    // saved/viewed record > master resume's latest version (auto-created
+    // when the resume has no version yet). Error only with no resume at all.
+    const resumeVersionId = await this.resolveResumeVersionId(
+      userId,
+      candidateProfileId,
+      dto.resumeVersionId,
+      existing?.resumeVersionId
+    );
+    if (!resumeVersionId) {
       throw new BadRequestError('A valid resume is required to submit an internal application.');
     }
+    // Screening answers arrive as customAnswers (stored) or screeningAnswers
+    // (employer UI name); accept both, store in customAnswers.
+    const customAnswers = dto.customAnswers ?? dto.screeningAnswers;
     const now = new Date();
 
     if (existing) {
@@ -484,8 +560,8 @@ export class ApplicationService {
             status: ApplicationStatus.APPLIED,
             applicationType: ApplicationType.INTERNAL,
             appliedAt: now,
-            resumeVersionId: dto.resumeVersionId ?? existing.resumeVersionId,
-            customAnswers: dto.customAnswers ? (dto.customAnswers as Prisma.InputJsonValue) : existing.customAnswers ?? Prisma.JsonNull,
+            resumeVersionId,
+            customAnswers: customAnswers ? (customAnswers as Prisma.InputJsonValue) : existing.customAnswers ?? Prisma.JsonNull,
             notesSummary: dto.notesSummary ?? existing.notesSummary
           },
           include: { job: { include: { company: true } }, resumeVersion: true }
@@ -509,12 +585,12 @@ export class ApplicationService {
         data: {
           candidateProfileId,
           jobId: dto.jobId,
-          resumeVersionId: dto.resumeVersionId || null,
+          resumeVersionId,
           status: ApplicationStatus.APPLIED,
           applicationType: ApplicationType.INTERNAL,
           appliedAt: now,
           notesSummary: dto.notesSummary || null,
-          customAnswers: dto.customAnswers ? (dto.customAnswers as Prisma.InputJsonValue) : Prisma.JsonNull
+          customAnswers: customAnswers ? (customAnswers as Prisma.InputJsonValue) : Prisma.JsonNull
         },
         include: { job: { include: { company: true } }, resumeVersion: true }
       });

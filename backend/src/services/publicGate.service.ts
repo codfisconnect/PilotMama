@@ -163,3 +163,14 @@ export class PublicGateService {
     cached = null;
   }
 }
+
+/**
+ * Audit fix A: invalidate the public-gate snapshot (which also feeds the
+ * sitemap and landing data — they have no separate cache) after any
+ * employer/staff job publish/pause/close/create/update/delete, so a
+ * published job is public immediately and a closed job leaves the
+ * sitemap on the next request instead of after the TTL.
+ */
+export function invalidatePublicGateCache(): void {
+  PublicGateService.invalidate();
+}

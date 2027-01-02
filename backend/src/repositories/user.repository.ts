@@ -7,6 +7,15 @@ export interface CreateUserData {
   passwordHash: string;
   role?: UserRole;
   fullName?: string;
+  /** Registration profile fields saved onto CandidateProfile (audit fix A). */
+  candidateProfile?: {
+    fullName: string;
+    email?: string;
+    phone?: string;
+    location?: string;
+    headline?: string;
+    totalExperienceYears?: number;
+  };
 }
 
 export class UserRepository {
@@ -95,7 +104,12 @@ export class UserRepository {
           role,
           candidateProfile: role === UserRole.CANDIDATE ? {
             create: {
-              fullName: cleanFullName
+              fullName: cleanFullName || data.candidateProfile?.fullName || '',
+              email: data.candidateProfile?.email || data.email.toLowerCase().trim(),
+              phone: data.candidateProfile?.phone,
+              location: data.candidateProfile?.location,
+              headline: data.candidateProfile?.headline,
+              totalExperienceYears: data.candidateProfile?.totalExperienceYears
             }
           } : undefined
         },
@@ -110,6 +124,10 @@ export class UserRepository {
         email: data.email.toLowerCase().trim(),
         passwordHash: data.passwordHash,
         fullName: cleanFullName,
+        phone: data.candidateProfile?.phone || '',
+        location: data.candidateProfile?.location || '',
+        designation: data.candidateProfile?.headline || '',
+        experience: data.candidateProfile?.totalExperienceYears || 0,
         role,
         emailVerified: 1,
         isActive: 1,

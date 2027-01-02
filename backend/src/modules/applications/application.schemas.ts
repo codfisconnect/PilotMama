@@ -10,6 +10,7 @@ export const CreateApplicationSchema = z.object({
   externalUrl: z.string().url('External URL must be a valid URL').optional().or(z.literal('')),
   notesSummary: z.string().max(2000, 'Notes summary must not exceed 2000 characters').optional(),
   customAnswers: z.record(z.any()).optional(),
+  screeningAnswers: z.record(z.any()).optional(),
   metadata: z.record(z.any()).optional()
 });
 
@@ -58,5 +59,6 @@ export const ApplyInternalSchema = z.object({
   jobId: z.string().uuid('Job ID must be a valid UUID'),
   resumeVersionId: z.string().uuid().optional(),
   customAnswers: z.record(z.any()).optional(),
+  screeningAnswers: z.record(z.any()).optional(),
   notesSummary: z.string().max(2000).optional()
 });

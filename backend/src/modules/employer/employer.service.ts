@@ -14,6 +14,28 @@ import {
 } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { NotificationService } from '../../services/notification.service.js';
+import { invalidatePublicGateCache } from '../../services/publicGate.service.js';
+import { resumeStorage } from '../../storage/index.js';
+import { ResumeFileMissingError } from '../../utils/errors.js';
+
+/**
+ * Audit fix A (pure, unit-tested): who may publish jobs / search
+ * candidates. Email-verified employers pass; so do admin-verified
+ * organisations/profiles and ADMIN/staff users, so existing verified
+ * users are never locked out. Drafts stay allowed for everyone.
+ */
+export function isEmployerVerifiedForPublish(input: {
+  emailVerified?: boolean | null;
+  role?: string | null;
+  orgVerificationStatus?: string | null;
+  employerProfileVerified?: boolean | null;
+}): boolean {
+  if (input.role === 'ADMIN') return true;
+  if (input.emailVerified) return true;
+  if (input.orgVerificationStatus === OrgVerificationStatus.VERIFIED) return true;
+  if (input.employerProfileVerified) return true;
+  return false;
+}
 
 /** Employer pipeline stage -> candidate-visible application status. */
 export const EMPLOYER_STAGE_TO_CANDIDATE_STATUS: Record<EmployerApplicationStage, ApplicationStatus | null> = {
@@ -77,6 +99,40 @@ export class EmployerService {
       throw new ForbiddenError('User is not associated with an employer organization');
     }
     return member;
+  }
+
+  /**
+   * Audit fix A: unverified employers cannot publish jobs or search
+   * candidates (403). Draft creation/editing and pause/close stay open.
+   * When REQUIRE_EMPLOYER_VERIFICATION is on, the stricter existing rule
+   * (admin-verified organisation) applies on top.
+   */
+  async assertEmployerVerified(userId: string, member: any, action: 'publishing jobs' | 'searching candidates') {
+    const org = member.organization || await this.repo.findOrganizationById(member.organizationId);
+    if (env.REQUIRE_EMPLOYER_VERIFICATION) {
+      if (!org || org.verificationStatus !== OrgVerificationStatus.VERIFIED) {
+        throw new ForbiddenError(`Your organization must be verified by Pilot Mama before ${action}`);
+      }
+      return;
+    }
+    const { prisma } = await import('../../database/prisma.js');
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        emailVerified: true,
+        role: true,
+        employerProfile: { select: { isVerified: true } }
+      }
+    });
+    const verified = isEmployerVerifiedForPublish({
+      emailVerified: user?.emailVerified,
+      role: user?.role,
+      orgVerificationStatus: org?.verificationStatus,
+      employerProfileVerified: user?.employerProfile?.isVerified
+    });
+    if (!verified) {
+      throw new ForbiddenError(`Please verify your email before ${action}`);
+    }
   }
 
   /**
@@ -150,7 +206,9 @@ export class EmployerService {
       throw new ValidationError('Organization must have an attached company profile to create jobs');
     }
 
-    return this.repo.createEmployerJob(member.organizationId, org.companyId, input, userId);
+    const job = await this.repo.createEmployerJob(member.organizationId, org.companyId, input, userId);
+    invalidatePublicGateCache();
+    return job;
   }
 
   /**
@@ -175,7 +233,9 @@ export class EmployerService {
       throw new NotFoundError('Job not found in your organization');
     }
 
-    return this.repo.updateEmployerJob(member.organizationId, jobId, input);
+    const updated = await this.repo.updateEmployerJob(member.organizationId, jobId, input);
+    invalidatePublicGateCache();
+    return updated;
   }
 
   /**
@@ -191,14 +251,14 @@ export class EmployerService {
     if (!job) {
       throw new NotFoundError('Job not found in your organization');
     }
-    if (status === EmployerJobStatus.PUBLISHED && env.REQUIRE_EMPLOYER_VERIFICATION) {
-      const org = await this.repo.findOrganizationById(member.organizationId);
-      if (!org || org.verificationStatus !== OrgVerificationStatus.VERIFIED) {
-        throw new ForbiddenError('Your organization must be verified by Pilot Mama before publishing jobs');
-      }
+    if (status === EmployerJobStatus.PUBLISHED) {
+      await this.assertEmployerVerified(userId, member, 'publishing jobs');
     }
 
     const updatedJob = await this.repo.updateJobLifecycleStatus(member.organizationId, jobId, status);
+    // Publish/pause/close must be reflected publicly at once (gate +
+    // sitemap), not after the cache TTL.
+    invalidatePublicGateCache();
 
     if (status === EmployerJobStatus.PUBLISHED && updatedJob) {
       // 1. Trigger candidate job-alert evaluation and immediate outbox processing if enabled
@@ -271,6 +331,7 @@ export class EmployerService {
     }
 
     await prisma.job.delete({ where: { id: jobId } });
+    invalidatePublicGateCache();
     return { deleted: true, jobId };
   }
 
@@ -431,8 +492,31 @@ export class EmployerService {
     userId: string,
     params: { query?: string; skills?: string; location?: string; page: number; limit: number }
   ) {
-    await this.requireEmployerContext(userId);
-    return this.repo.searchCandidates(params);
+    const member = await this.requireEmployerContext(userId);
+    await this.assertEmployerVerified(userId, member, 'searching candidates');
+    return this.repo.searchCandidates(member.organizationId, params);
+  }
+
+  /**
+   * Download the resume file of an applicant to this organisation's job.
+   * Ownership-checked in the repository (application must belong to an
+   * org job); reuses the same private resume storage as candidates.
+   */
+  async downloadApplicantResume(userId: string, applicationId: string) {
+    const member = await this.requireEmployerContext(userId);
+    const found = await this.repo.findApplicantResumeFile(member.organizationId, applicationId);
+    if (!found) {
+      throw new NotFoundError('Application not found or unauthorized');
+    }
+    if (!found.resume?.storageKey) {
+      throw new ResumeFileMissingError('Resume file is not available for this applicant');
+    }
+    const buffer = await resumeStorage.download(found.resume.storageKey);
+    return {
+      buffer,
+      filename: found.resume.originalFileName || `${found.resume.title || 'resume'}.pdf`,
+      mimeType: found.resume.mimeType || 'application/pdf'
+    };
   }
 
   /**

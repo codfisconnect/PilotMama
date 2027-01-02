@@ -8,6 +8,33 @@ import {
 } from '@prisma/client';
 import crypto from 'crypto';
 
+/**
+ * Audit fix A (pure, unit-tested): employer applicants API returns BOTH
+ * customAnswers (stored name) and screeningAnswers (employer UI name).
+ */
+export function withScreeningAnswers<T extends { customAnswers?: unknown }>(application: T) {
+  return {
+    ...application,
+    screeningAnswers: application.customAnswers ?? null
+  };
+}
+
+/**
+ * Audit fix A (pure, unit-tested): candidate-search privacy. Email/phone
+ * are exposed only when the candidate applied to this employer's
+ * organisation (no opt-in field exists yet); name/headline/skills/
+ * location stay visible for discovery.
+ */
+export function maskCandidateContact<T extends { email?: string | null; phone?: string | null }>(
+  candidate: T,
+  appliedToOrganization: boolean
+) {
+  if (appliedToOrganization) {
+    return { ...candidate, contactVisible: true };
+  }
+  return { ...candidate, email: null, phone: null, contactVisible: false };
+}
+
 export class EmployerRepository {
   /**
    * Find membership of a user in any organization
@@ -156,6 +183,7 @@ export class EmployerRepository {
         take: safeSize,
         select: {
           id: true, companyId: true, title: true, location: true, country: true, city: true,
+          department: true, category: true, openings: true,
           remoteType: true, employmentType: true, salaryMin: true, salaryMax: true,
           salaryCurrency: true, experienceMin: true, experienceMax: true,
           status: true, organizationJobStatus: true, createdVia: true,
@@ -222,13 +250,16 @@ export class EmployerRepository {
         location: data.location || null,
         country: data.country || null,
         city: data.city || null,
+        department: data.department || null,
+        category: data.category || null,
+        openings: data.openings ?? 1,
         remoteType: data.remoteType,
         employmentType: data.employmentType,
-        salaryMin: data.salaryMin || null,
-        salaryMax: data.salaryMax || null,
+        salaryMin: data.salaryMin ?? null,
+        salaryMax: data.salaryMax ?? null,
         salaryCurrency: data.salaryCurrency || 'USD',
-        experienceMin: data.experienceMin || null,
-        experienceMax: data.experienceMax || null,
+        experienceMin: data.experienceMin ?? null,
+        experienceMax: data.experienceMax ?? null,
         contentHash,
         createdById: createdById || null,
         createdVia: 'EMPLOYER',
@@ -247,6 +278,9 @@ export class EmployerRepository {
     const db = prisma;
     return db.job.update({
       where: { id: jobId },
+      // Partial update: undefined fields are ignored by Prisma, so stored
+      // salary/experience/work-mode survive an edit that omits them.
+      // Explicit null clears a field (schema allows null for those).
       data: {
         title: data.title,
         description: data.description,
@@ -256,6 +290,9 @@ export class EmployerRepository {
         location: data.location,
         country: data.country,
         city: data.city,
+        department: data.department,
+        category: data.category,
+        openings: data.openings,
         remoteType: data.remoteType,
         employmentType: data.employmentType,
         salaryMin: data.salaryMin,
@@ -323,7 +360,8 @@ export class EmployerRepository {
         },
         resumeVersion: {
           // Slim list: structuredContent (full parsed resume) only on detail.
-          select: { id: true, versionName: true, summary: true, pdfPath: true }
+          // resumeId lets the pipeline build the resume-download URL.
+          select: { id: true, resumeId: true, versionName: true, summary: true, pdfPath: true }
         },
         reviews: {
           orderBy: { createdAt: 'desc' },
@@ -334,7 +372,7 @@ export class EmployerRepository {
       })
     ]);
     return {
-      items,
+      items: items.map(item => withScreeningAnswers(item)),
       pagination: { page: safePage, pageSize: safeSize, total, totalPages: Math.ceil(total / safeSize) }
     };
   }
@@ -344,7 +382,7 @@ export class EmployerRepository {
    */
   async findApplicationDetail(organizationId: string, applicationId: string) {
     const db = prisma;
-    return db.application.findFirst({
+    const application = await db.application.findFirst({
       where: {
         id: applicationId,
         job: { organizationId }
@@ -381,6 +419,7 @@ export class EmployerRepository {
         resumeVersion: {
           select: {
             id: true,
+            resumeId: true,
             versionName: true,
             summary: true,
             structuredContent: true,
@@ -393,6 +432,47 @@ export class EmployerRepository {
         }
       }
     });
+    return application ? withScreeningAnswers(application) : application;
+  }
+
+  /**
+   * Resume file for an applicant to one of this organisation's jobs
+   * (audit fix A). Ownership: the application must belong to a job of
+   * this organisation; the file is the one behind the attached resume
+   * version, falling back to the candidate's master resume.
+   */
+  async findApplicantResumeFile(organizationId: string, applicationId: string) {
+    const db = prisma;
+    const application = await db.application.findFirst({
+      where: { id: applicationId, job: { organizationId } },
+      select: {
+        id: true,
+        candidateProfileId: true,
+        resumeVersion: {
+          select: {
+            resume: {
+              select: {
+                id: true, title: true, originalFileName: true,
+                mimeType: true, storageKey: true, status: true
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!application) return null;
+    if (application.resumeVersion?.resume) {
+      return { applicationId: application.id, resume: application.resumeVersion.resume };
+    }
+    const master = await db.resume.findFirst({
+      where: { candidateProfileId: application.candidateProfileId, isMaster: true, status: { not: 'ARCHIVED' } },
+      orderBy: { uploadedAt: 'desc' },
+      select: {
+        id: true, title: true, originalFileName: true,
+        mimeType: true, storageKey: true, status: true
+      }
+    });
+    return { applicationId: application.id, resume: master };
   }
 
   /**
@@ -419,9 +499,11 @@ export class EmployerRepository {
   }
 
   /**
-   * Search candidates (verified employers with consent-based profiles)
+   * Search candidates (verified employers with consent-based profiles).
+   * Audit fix A privacy: email/phone only for candidates who applied to
+   * this organisation; everyone else is name/headline/skills/location.
    */
-  async searchCandidates(params: {
+  async searchCandidates(organizationId: string, params: {
     query?: string;
     skills?: string;
     location?: string;
@@ -467,10 +549,19 @@ export class EmployerRepository {
           id: true,
           fullName: true,
           headline: true,
+          email: true,
+          phone: true,
+          totalExperienceYears: true,
           location: true,
           country: true,
           city: true,
           summary: true,
+          // Did this candidate apply to the searching organisation?
+          applications: {
+            where: { job: { organizationId } },
+            select: { id: true },
+            take: 1
+          },
           skills: {
             take: 12,
             select: {
@@ -502,7 +593,9 @@ export class EmployerRepository {
     ]);
 
     return {
-      candidates: items,
+      candidates: items.map(({ applications, ...candidate }) =>
+        maskCandidateContact(candidate, applications.length > 0)
+      ),
       pagination: {
         page: params.page,
         limit: params.limit,

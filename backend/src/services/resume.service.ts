@@ -345,6 +345,25 @@ export class ResumeService {
       isMaster: confirmedData.setAsMaster !== undefined ? Boolean(confirmedData.setAsMaster) : true
     });
 
+    // Audit fix A: internal apply attaches a resume VERSION, but upload +
+    // parse + confirm never created one, so new candidates hit a loop
+    // ("add a resume first" with a resume already uploaded). Snapshot the
+    // just-saved profile into a first version when none exists yet.
+    // createVersion re-reads the profile, so the snapshot includes the
+    // data confirmed above. Failure here must not fail the confirm — the
+    // apply flow also auto-creates as a fallback.
+    try {
+      const existingVersions = await ResumeRepository.findVersionsByResumeId(resumeId);
+      if (existingVersions.length === 0) {
+        await ResumeService.createVersion(userId, resumeId);
+      }
+    } catch (versionErr: any) {
+      logger.warn('Auto-create resume version on confirm failed:', {
+        resumeId,
+        error: versionErr?.message || String(versionErr)
+      });
+    }
+
     return CandidateProfileRepository.findByUserId(userId);
   }
 

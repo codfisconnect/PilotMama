@@ -166,6 +166,20 @@ export class EmployerController {
     }
   };
 
+  downloadApplicantResume = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = this.getUserId(req);
+      const id = String(req.params.id);
+      const { buffer, filename, mimeType } = await this.service.downloadApplicantResume(userId, id);
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Length', buffer.length);
+      res.send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  };
+
   updateApplicationStage = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = this.getUserId(req);

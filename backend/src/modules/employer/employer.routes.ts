@@ -29,6 +29,7 @@ employerRouter.post('/careers-source/connect', controller.connectCareersUrl);
 // Applicant Pipeline
 employerRouter.get('/jobs/:id/applications', controller.listJobApplications);
 employerRouter.get('/applications/:id', controller.getApplicationDetail);
+employerRouter.get('/applications/:id/resume/download', controller.downloadApplicantResume);
 employerRouter.patch('/applications/:id/stage', controller.updateApplicationStage);
 employerRouter.post('/applications/:id/notes', controller.addApplicationNote);
 

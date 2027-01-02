@@ -17,6 +17,75 @@ export interface AuthSessionResult {
   refreshToken: string;
 }
 
+/**
+ * Audit fix A (pure, unit-tested): parse the registration "experience"
+ * value into years. Accepts numbers and strings like "3", "3 years",
+ * "2.5 yrs"; "Fresher" is a real 0. Anything else is undefined (not
+ * saved) rather than a fabricated number.
+ */
+export function parseExperienceYears(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 && value <= 60 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const text = value.trim().toLowerCase();
+    if (!text) return undefined;
+    if (text.startsWith('fresher') || text === '0' || text.startsWith('no experience')) return 0;
+    const match = text.match(/(\d+(?:\.\d+)?)/);
+    if (!match) return undefined;
+    const years = parseFloat(match[1]);
+    return Number.isFinite(years) && years >= 0 && years <= 60 ? years : undefined;
+  }
+  return undefined;
+}
+
+export interface CandidateProfileRegisterData {
+  fullName: string;
+  email: string;
+  phone?: string;
+  location?: string;
+  headline?: string;
+  totalExperienceYears?: number;
+}
+
+/**
+ * Audit fix A (pure, unit-tested): registration fields that must land on
+ * CandidateProfile (phone/location/designation->headline/experience).
+ * Only provided values are included so an update never wipes existing
+ * profile data with blanks.
+ */
+export function buildCandidateProfileRegisterData(
+  data: {
+    fullName?: string;
+    phone?: string;
+    location?: string;
+    designation?: string;
+    headline?: string;
+    experience?: number | string;
+    [key: string]: any;
+  },
+  email: string,
+  fallbackFullName?: string
+): CandidateProfileRegisterData {
+  const clean = (v: unknown): string | undefined => {
+    const text = typeof v === 'string' ? v.trim() : '';
+    return text ? text : undefined;
+  };
+  const profile: CandidateProfileRegisterData = {
+    fullName: clean(data.fullName) || clean(fallbackFullName) || '',
+    email
+  };
+  const phone = clean(data.phone);
+  if (phone) profile.phone = phone;
+  const location = clean(data.location);
+  if (location) profile.location = location;
+  const headline = clean(data.designation) || clean(data.headline);
+  if (headline) profile.headline = headline;
+  const years = parseExperienceYears(data.experience);
+  if (years !== undefined) profile.totalExperienceYears = years;
+  return profile;
+}
+
 export class AuthService {
   constructor(private userRepo: UserRepository = userRepository) {}
 
@@ -120,6 +189,13 @@ export class AuthService {
 
     try {
       const existing = await this.userRepo.findByEmail(normalizedEmail);
+      // Audit fix A: phone/location/designation/experience collected at
+      // registration must be saved to CandidateProfile (they were dropped,
+      // so the apply packet/profile started empty until resume confirm).
+      const profileData = assignedRole === UserRole.CANDIDATE
+        && (!existing || existing.role === UserRole.CANDIDATE)
+        ? buildCandidateProfileRegisterData(data, normalizedEmail, existing?.candidateProfile?.fullName)
+        : undefined;
       if (existing) {
         if (existing.emailVerified) {
           throw new ConflictError('An account already exists with this email. Please sign in.');
@@ -128,13 +204,8 @@ export class AuthService {
           where: { id: existing.id },
           data: {
             passwordHash,
-            candidateProfile: data.fullName
-              ? {
-                  upsert: {
-                    create: { fullName: data.fullName.trim(), phone: data.phone || undefined, location: data.location || undefined },
-                    update: { fullName: data.fullName.trim(), phone: data.phone || undefined, location: data.location || undefined }
-                  }
-                }
+            candidateProfile: profileData
+              ? { upsert: { create: profileData, update: profileData } }
               : undefined
           }
         });
@@ -143,7 +214,8 @@ export class AuthService {
           email: normalizedEmail,
           passwordHash,
           role: assignedRole,
-          fullName: data.fullName
+          fullName: data.fullName,
+          candidateProfile: profileData
         });
       }
     } catch (dbErr: any) {

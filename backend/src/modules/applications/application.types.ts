@@ -10,6 +10,8 @@ export interface CreateApplicationDTO {
   externalUrl?: string;
   notesSummary?: string;
   customAnswers?: Record<string, any>;
+  /** Alias for customAnswers (employer UI name); accepted on input. */
+  screeningAnswers?: Record<string, any>;
   metadata?: Record<string, any>;
 }
 
@@ -56,6 +58,8 @@ export interface ApplyInternalDTO {
   jobId: string;
   resumeVersionId?: string;
   customAnswers?: Record<string, any>;
+  /** Alias for customAnswers (employer UI name); accepted on input. */
+  screeningAnswers?: Record<string, any>;
   notesSummary?: string;
 }
 

@@ -123,6 +123,9 @@ model CandidateProfile {
   userId        String   @unique @map("user_id")
   fullName      String   @map("full_name")
   headline      String?
+  // Self-declared total experience from registration (years, may be 0 for
+  // freshers). Detailed history lives in Experience rows from the resume.
+  totalExperienceYears Float? @map("total_experience_years")
   phone         String?
   email         String?
   location      String?
@@ -550,6 +553,12 @@ model Job {
   experienceMax Float? @map("experience_max")
 
   education String?
+
+  // Employer/staff posting fields (audit fix A, 2 Jan 2027): collected by
+  // the employer job form; null/1 for ingested jobs.
+  department String?
+  category   String?
+  openings   Int     @default(1)
 
   sourcePublishedAt      DateTime? @map("source_published_at")
   firstDiscoveredAt      DateTime  @default(now()) @map("first_discovered_at")

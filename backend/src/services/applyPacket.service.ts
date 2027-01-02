@@ -87,7 +87,13 @@ export function buildApplyPacket(profile: any): ApplyPacket {
     summary: clean(profile?.summary) || clean(profile?.bio),
     currentTitle: clean(current?.jobTitle),
     currentCompany: clean(current?.company),
-    yearsExperience: totalYears(experiences),
+    // Fall back to the self-declared registration experience when the
+    // resume has not produced Experience rows yet (audit fix A).
+    yearsExperience: totalYears(experiences) || (
+      typeof profile?.totalExperienceYears === 'number' && profile.totalExperienceYears > 0
+        ? String(profile.totalExperienceYears)
+        : ''
+    ),
     skills,
     noticePeriod: clean(profile?.preferences?.noticePeriod),
     resume: resumeRow

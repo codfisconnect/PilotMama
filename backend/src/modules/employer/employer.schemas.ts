@@ -11,27 +11,50 @@ export const createOrganizationSchema = z.object({
   logoUrl: z.string().url().optional()
 });
 
-export const createEmployerJobSchema = z.object({
+// Base job fields WITHOUT defaults. Audit fix A: the update schema must
+// not carry create-time defaults — zod .partial() keeps .default(), so a
+// partial edit used to overwrite requirements/skills/screeningQuestions
+// with [] and remoteType/employmentType/salaryCurrency with defaults.
+// Salary/experience accept explicit null so an edit can clear them.
+const employerJobFields = {
   title: z.string().min(3).max(150),
   description: z.string().min(20).max(10000),
-  requirements: z.array(z.string()).default([]),
-  responsibilities: z.array(z.string()).default([]),
-  preferredQualifications: z.array(z.string()).default([]),
-  location: z.string().max(100).optional(),
-  country: z.string().max(100).optional(),
-  city: z.string().max(100).optional(),
-  remoteType: z.nativeEnum(RemoteType).default(RemoteType.UNKNOWN),
-  employmentType: z.nativeEnum(EmploymentType).default(EmploymentType.FULL_TIME),
-  salaryMin: z.number().positive().optional(),
-  salaryMax: z.number().positive().optional(),
-  salaryCurrency: z.string().length(3).default('USD'),
-  experienceMin: z.number().nonnegative().optional(),
-  experienceMax: z.number().nonnegative().optional(),
-  skills: z.array(z.string()).default([]),
-  screeningQuestions: z.array(z.string().max(300)).max(10).default([])
+  requirements: z.array(z.string()),
+  responsibilities: z.array(z.string()),
+  preferredQualifications: z.array(z.string()),
+  location: z.string().max(100).nullable().optional(),
+  country: z.string().max(100).nullable().optional(),
+  city: z.string().max(100).nullable().optional(),
+  department: z.string().max(100).nullable().optional(),
+  category: z.string().max(100).nullable().optional(),
+  openings: z.number().int().min(1).max(10000).optional(),
+  remoteType: z.nativeEnum(RemoteType),
+  employmentType: z.nativeEnum(EmploymentType),
+  salaryMin: z.number().positive().nullable().optional(),
+  salaryMax: z.number().positive().nullable().optional(),
+  salaryCurrency: z.string().length(3).nullable().optional(),
+  experienceMin: z.number().nonnegative().nullable().optional(),
+  experienceMax: z.number().nonnegative().nullable().optional(),
+  skills: z.array(z.string()),
+  screeningQuestions: z.array(z.string().max(300)).max(10)
+};
+
+export const createEmployerJobSchema = z.object({
+  ...employerJobFields,
+  requirements: employerJobFields.requirements.default([]),
+  responsibilities: employerJobFields.responsibilities.default([]),
+  preferredQualifications: employerJobFields.preferredQualifications.default([]),
+  openings: employerJobFields.openings.default(1),
+  remoteType: employerJobFields.remoteType.default(RemoteType.UNKNOWN),
+  employmentType: employerJobFields.employmentType.default(EmploymentType.FULL_TIME),
+  salaryCurrency: z.string().length(3).nullable().optional().default('USD'),
+  skills: employerJobFields.skills.default([]),
+  screeningQuestions: employerJobFields.screeningQuestions.default([])
 });
 
-export const updateEmployerJobSchema = createEmployerJobSchema.partial();
+// Partial update: every field optional, NO defaults — absent fields stay
+// absent so the repository leaves stored values untouched.
+export const updateEmployerJobSchema = z.object(employerJobFields).partial();
 
 export const updateApplicationStageSchema = z.object({
   stage: z.nativeEnum(EmployerApplicationStage),

@@ -3,6 +3,7 @@ import { checkDatabaseConnection } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
 import { NotFoundError, ForbiddenError } from '../../utils/errors.js';
 import { EmployerJobStatus, JobStatus } from '@prisma/client';
+import { invalidatePublicGateCache } from '../../services/publicGate.service.js';
 import crypto from 'crypto';
 import type { CreateJobOnBehalfInput, UpdateJobOnBehalfInput } from './admin.schemas.js';
 
@@ -89,7 +90,7 @@ export class AdminService {
       .update(`staff-${org.id}-${input.title}-${Date.now()}`)
       .digest('hex');
 
-    return prisma.job.create({
+    const job = await prisma.job.create({
       data: {
         companyId,
         organizationId: org.id,
@@ -107,13 +108,16 @@ export class AdminService {
         location: input.location || null,
         country: input.country || null,
         city: input.city || null,
+        department: input.department || null,
+        category: input.category || null,
+        openings: input.openings ?? 1,
         remoteType: input.remoteType,
         employmentType: input.employmentType,
-        salaryMin: input.salaryMin || null,
-        salaryMax: input.salaryMax || null,
+        salaryMin: input.salaryMin ?? null,
+        salaryMax: input.salaryMax ?? null,
         salaryCurrency: input.salaryCurrency || 'USD',
-        experienceMin: input.experienceMin || null,
-        experienceMax: input.experienceMax || null,
+        experienceMin: input.experienceMin ?? null,
+        experienceMax: input.experienceMax ?? null,
         screeningQuestions: input.screeningQuestions || [],
         createdById: adminUserId,
         createdVia: 'STAFF_ON_BEHALF',
@@ -121,6 +125,8 @@ export class AdminService {
       },
       include: { company: true, organization: true }
     });
+    invalidatePublicGateCache();
+    return job;
   }
 
   private async requireStaffJob(jobId: string) {
@@ -136,7 +142,7 @@ export class AdminService {
   async updateJobOnBehalf(adminUserId: string, jobId: string, input: UpdateJobOnBehalfInput) {
     const { prisma } = await import('../../database/prisma.js');
     await this.requireStaffJob(jobId);
-    return prisma.job.update({
+    const job = await prisma.job.update({
       where: { id: jobId },
       data: {
         title: input.title,
@@ -147,6 +153,9 @@ export class AdminService {
         location: input.location,
         country: input.country,
         city: input.city,
+        department: input.department,
+        category: input.category,
+        openings: input.openings,
         remoteType: input.remoteType,
         employmentType: input.employmentType,
         salaryMin: input.salaryMin,
@@ -158,12 +167,14 @@ export class AdminService {
       },
       include: { company: true, organization: true }
     });
+    invalidatePublicGateCache();
+    return job;
   }
 
   async setJobLifecycleOnBehalf(adminUserId: string, jobId: string, status: EmployerJobStatus) {
     const { prisma } = await import('../../database/prisma.js');
     await this.requireStaffJob(jobId);
-    return prisma.job.update({
+    const job = await prisma.job.update({
       where: { id: jobId },
       data: {
         organizationJobStatus: status,
@@ -172,6 +183,8 @@ export class AdminService {
       },
       include: { company: true, organization: true }
     });
+    invalidatePublicGateCache();
+    return job;
   }
 
   async getPayments(params: { page: number; pageSize: number; search?: string; status?: string }) {
